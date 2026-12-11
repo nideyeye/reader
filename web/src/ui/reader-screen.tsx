@@ -2147,7 +2147,9 @@ export class ReaderScreen {
    * reading, and the bars would otherwise sit over the page they just turned to.
    * Hiding never moves the text — the bars float over a constant page (see
    * `.reader-screen` in reader.css) — so this costs no reflow. 无操作 does nothing
-   * at all, including hiding the bars.
+   * at all, including hiding the bars. On desktop widths this last step does not
+   * apply (see `desktopTapKeepsChrome`): the bars there float outside the text, and
+   * a margin click that swallowed the chrome read as the UI disappearing.
    */
   private onTapZone(column: number, row: number): void {
     if (this.chrome.tocOpen || this.chrome.settingsOpen) return;
@@ -2161,9 +2163,29 @@ export class ReaderScreen {
       this.setChromeVisible(!this.chromeVisible);
       return;
     }
-    if (this.chromeVisible) this.setChromeVisible(false);
+    if (this.chromeVisible && !this.desktopTapKeepsChrome()) this.setChromeVisible(false);
     if (action === 'next' || action === 'previous') void this.turnPage(action);
     else void this.goToChapter(action === 'next-chapter' ? 1 : -1);
+  }
+
+  /**
+   * Whether a tap that turns a page should leave the chrome alone.
+   *
+   * The auto-hide above is a phone rule and stays one: on a phone the tap is the
+   * primary way to turn pages and the bars sit over the text, so a turn that
+   * leaves them up keeps bars across the page just turned to. On desktop widths
+   * (the ≥48rem block in reader.css) the bars float outside the text — topbar
+   * above the sheet, rail in its margin, pagers in the sheet's corners — and a
+   * pointer user turning by margin click has buttons and arrow keys besides, so
+   * the same rule read as the UI "disappearing". There the chrome stays exactly
+   * as it is; the 菜单 cell above remains the toggle. Scroll mode never turns
+   * pages by tap, so it is unaffected either way.
+   */
+  private desktopTapKeepsChrome(): boolean {
+    return (
+      (typeof matchMedia === 'function' ? matchMedia('(min-width: 48rem)').matches : false) &&
+      this.element.dataset['view'] === 'paged'
+    );
   }
 
   private async restorePosition(book: Book, token: number): Promise<void> {
