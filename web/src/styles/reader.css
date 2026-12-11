@@ -5858,7 +5858,10 @@ svg.icon {
     display: none;
   }
   .reader-screen[data-view="paged"][data-layout="reflowable"] .reader-rail .rail-action {
-    display: flex;
+    /* grid, not flex: the button's own centering is place-items on a grid, and
+       a flex box would drop the inline centering and pin every glyph to the
+       button's left edge. */
+    display: grid;
   }
   /*
    * The rail hangs beside the paper like ribbon bookmarks: centred on the

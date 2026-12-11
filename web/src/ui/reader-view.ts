@@ -2308,9 +2308,17 @@ export class ReaderView {
     return true;
   }
 
-  /** How many columns the chapter has, at least one. */
+  /** How many pages (spreads in spread mode) the chapter has, at least one. */
   private columnCount(): number {
-    return Math.max(1, Math.round(this.scroller.scrollWidth / this.columnStrideBase()));
+    /*
+     * ceil, not round: the strip's last page is usually *partial* — in spread
+     * mode the columns tile at half a clientWidth, so an odd column count ends
+     * the strip mid-spread (five columns = 2.5 spreads = scrollWidth 2.5 × W) —
+     * and a count rounded to the nearest page would then disagree with the
+     * stride below, walking pages onto positions that are not boundaries.
+     * The page count is how many windows the strip needs, which is the ceiling.
+     */
+    return Math.max(1, Math.ceil(this.scroller.scrollWidth / this.columnStrideBase()));
   }
 
   /** Which column the reader is on, 0-based, clamped to the chapter. */
@@ -2321,16 +2329,20 @@ export class ReaderView {
   }
 
   /**
-   * How far apart two column boundaries are, for a chapter of `columns` columns.
+   * How far apart two page boundaries are, for a chapter of `columns` pages.
    *
-   * A closed form rather than `scrollWidth / columns`, so the stride and the count
-   * cannot disagree: the count is computed from the base extent, and a chapter
-   * whose extent is not a whole number of columns rounds to the nearest boundary
-   * instead of accumulating the difference over a chapter's worth of presses.
+   * The boundary is the clientWidth, always: a column box (a whole column in
+   * single-column mode, half a clientWidth in spread mode) tiles with the gap
+   * between them at exactly one page — the gap is declared as twice the inline
+   * padding (see the paged rule in shadow.ts), so `columnWidth + gap` equals
+   * `clientWidth` per page unit and every k × clientWidth is a boundary by
+   * construction. A partial last page changes the strip's total (scrollWidth)
+   * but moves no boundary, which is why the stride is this constant rather than
+   * `scrollWidth / columns`: distributing a half-empty last page across the
+   * others walks pages onto mid-column positions, the "一页里有三根半栏" state.
    */
-  private columnStride(columns: number): number {
-    const max = Math.max(0, this.scroller.scrollWidth - this.scroller.clientWidth);
-    return columns > 1 ? max / (columns - 1) : this.columnStrideBase();
+  private columnStride(_columns: number): number {
+    return this.columnStrideBase();
   }
 
   /** The layout's own idea of one column, used only to count them. */
