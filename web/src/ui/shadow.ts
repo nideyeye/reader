@@ -209,6 +209,36 @@ const CHAPTER_CONTENT_STYLESHEET = `
 .book-flow :is(p, li, td, h1, h2, h3, h4, h5, h6) {
   overflow-wrap: break-word;
 }
+/* Footnote markers must stay inline. The illustration rule above turns every img
+   into a centred block, which is right for a full-width plate and wrong for the
+   little marker inside a <sup>: pulled out of the text flow it sits alone,
+   centred on its own line, and splits the paragraph into two anonymous boxes —
+   the single line before it then stretches edge to edge under justify. */
+.book-flow sup img,
+.book-flow sup a img,
+.book-flow a[class*='footnote'] img,
+.book-flow a[class*='noteref'] img {
+  display: inline;
+  margin-inline: 0;
+  break-inside: auto;
+}
+/*
+ * The alignment setting has to out-rank the book's own typography.
+ *
+ * "text-align: var(--reader-text-align)" on .book-flow is a container-level
+ * claim, and a book that styles its own "p { text-align: justify }" beats it at
+ * any specificity — so the reader's alignment choice reads as broken. The choice
+ * is therefore also written on the host as the data-align attribute
+ * (see applySettings), and these rules out-specify the book's element-level
+ * rules. Only the two explicit choices match; "inherit" matches neither and
+ * keeps the book's own alignment.
+ */
+:host([data-align='start']) .book-flow :is(p, li, dd, td, blockquote) {
+  text-align: start;
+}
+:host([data-align='justify']) .book-flow :is(p, li, dd, td, blockquote) {
+  text-align: justify;
+}
 `;
 
 const FLOW_STYLESHEET = `

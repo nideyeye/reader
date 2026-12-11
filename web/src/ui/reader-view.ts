@@ -612,6 +612,12 @@ export class ReaderView {
     // a book that ships *nothing* looks like the rest of their library.
     this.container.style.setProperty('--reader-font-family', this.settings.fontFamily);
     this.container.style.setProperty('--reader-text-align', this.settings.textAlign);
+    // The alignment choice is also written on the host as `data-align`: the
+    // container-level var above loses to a book that styles its own `p`, while
+    // `:host([data-align=…])` rules out-specify it (see CHAPTER_CONTENT_STYLESHEET).
+    // The container copy mirrors the host for light-DOM diagnostics.
+    this.container.dataset.align = this.settings.textAlign;
+    this.host.setAttribute('data-align', this.settings.textAlign);
     this.container.style.setProperty('--reader-page-margin', `${this.settings.pageMargin}rem`);
     this.container.style.setProperty('--reader-brightness', String(this.settings.brightness));
     // Written in `em` rather than `rem` on purpose: the indent is meant to be two
