@@ -156,6 +156,73 @@ function readingSurface(stage: HTMLElement): Element[] {
   return found;
 }
 
+/**
+ * The 3×3 cell (column and row, each 0–2) a click at `clientX`/`clientY` lands
+ * in, or null when the element has no measurable layout.
+ *
+ * The zone is a *layout* box, so it is read from layout geometry rather than
+ * from client coordinates.
+ *
+ * The two agree only while the page is unscaled. `getBoundingClientRect()`
+ * and `event.clientX` are both in *visual viewport* units, so under a pinch
+ * zoom — or any transformed ancestor — they disagree with up to half the
+ * tolerance above, and a tap lands in the neighbouring zone: the reader taps
+ * the middle third to hide the toolbar and turns a page instead, or taps the
+ * right third to turn a page and gets nothing but a toolbar. `offsetWidth`
+ * and `offsetLeft` are in the element's own untransformed pixel space, which
+ * is the space the three zones are defined in.
+ * Two boxes, and the reason is that they answer two different questions.
+ *
+ * The *content* box (`offsetWidth`) is what the three zones are a division of,
+ * and `offsetWidth` is in the element's own untransformed pixel space — which
+ * is the space the zones are defined in. The *border* box
+ * (`getBoundingClientRect`) is where the element is on screen right now, which
+ * is the space `event.clientX` is in. Dividing one by the other is exact while
+ * the page is unscaled and wrong under a pinch zoom, where half a third of a
+ * 390px screen is several pixels of error and the arithmetic above has already
+ * accepted the tap.
+ *
+ * `offsetWidth` is preferred and falls back to the border box: a host with no
+ * layout (jsdom, an embedded WebView before its first layout) reports zero for
+ * it, and a stage with no measurable width cannot have zones — reporting a tap
+ * in one would be inventing a position.
+ *
+ * Exported beside the gesture layer that uses it for taps because a second
+ * consumer needs the *same* cell for a different purpose: the reader screen
+ * cancels the browser's multi-click word selection in cells whose action is a
+ * page turn (see ReaderScreen), and a double click must be judged by the zone
+ * its clicks land in, not by a reimplementation of this arithmetic.
+ */
+export function tapCellAt(
+  element: HTMLElement,
+  clientX: number,
+  clientY: number,
+): { column: number; row: number } | null {
+  const rect = element.getBoundingClientRect();
+  const layoutWidth = element.offsetWidth;
+  const width = layoutWidth > 0 ? layoutWidth : rect.width || element.clientWidth;
+  if (width <= 0) return null;
+  // Where the tap landed, in the element's own space: on the border box's left
+  // edge, less the border, less anything the element has been scrolled by.
+  //
+  // `rect` is in visual units and so is `clientX`, so the *difference* is a
+  // visual distance; it is divided by the ratio between the two boxes to bring
+  // it back into the space the zones are measured in. Without an ancestor
+  // transform and without a zoom the ratio is exactly 1 and the line is a
+  // no-op — which is what makes this a correction rather than a conversion.
+  const scale = layoutWidth > 0 && rect.width > 0 ? rect.width / layoutWidth : 1;
+  const x = (clientX - rect.left - element.clientLeft * scale) / scale + element.scrollLeft;
+  // The row is the same arithmetic on the other axis. The stage itself does not
+  // scroll vertically (in scroll mode the shadow host inside it does), so the
+  // rows divide what is on screen, not the chapter.
+  const layoutHeight = element.offsetHeight;
+  const height = layoutHeight > 0 ? layoutHeight : rect.height || element.clientHeight;
+  const scaleY = layoutHeight > 0 && rect.height > 0 ? rect.height / layoutHeight : 1;
+  const y = (clientY - rect.top - element.clientTop * scaleY) / scaleY;
+  const cell = (offset: number, size: number): number => (offset < size / 3 ? 0 : offset > (size * 2) / 3 ? 2 : 1);
+  return { column: cell(x, width), row: height > 0 ? cell(y, height) : 1 };
+}
+
 export function attachGestures(element: HTMLElement, handlers: GestureHandlers): () => void {
   let startX = 0;
   let startY = 0;
@@ -252,55 +319,9 @@ export function attachGestures(element: HTMLElement, handlers: GestureHandlers):
     if (distance <= TAP_MAX_DISTANCE && duration <= TAP_MAX_DURATION) {
       suppressClick = true;
       if (handlers.onTapTarget?.(event.composedPath())) return;
-      // The zone is a *layout* box, so it is read from layout geometry rather than
-      // from client coordinates.
-      //
-      // The two agree only while the page is unscaled. `getBoundingClientRect()`
-      // and `event.clientX` are both in *visual viewport* units, so under a pinch
-      // zoom — or any transformed ancestor — they disagree with up to half the
-      // tolerance above, and a tap lands in the neighbouring zone: the reader taps
-      // the middle third to hide the toolbar and turns a page instead, or taps the
-      // right third to turn a page and gets nothing but a toolbar. `offsetWidth`
-      // and `offsetLeft` are in the element's own untransformed pixel space, which
-      // is the space the three zones are defined in.
-      // Two boxes, and the reason is that they answer two different questions.
-      //
-      // The *content* box (`offsetWidth`) is what the three zones are a division of,
-      // and `offsetWidth` is in the element's own untransformed pixel space — which
-      // is the space the zones are defined in. The *border* box
-      // (`getBoundingClientRect`) is where the element is on screen right now, which
-      // is the space `event.clientX` is in. Dividing one by the other is exact while
-      // the page is unscaled and wrong under a pinch zoom, where half a third of a
-      // 390px screen is several pixels of error and the arithmetic above has already
-      // accepted the tap.
-      //
-      // `offsetWidth` is preferred and falls back to the border box: a host with no
-      // layout (jsdom, an embedded WebView before its first layout) reports zero for
-      // it, and a stage with no measurable width cannot have zones — reporting a tap
-      // in one would be inventing a position.
-      const rect = element.getBoundingClientRect();
-      const layoutWidth = element.offsetWidth;
-      const width = layoutWidth > 0 ? layoutWidth : rect.width || element.clientWidth;
-      if (width <= 0) return;
-      // Where the tap landed, in the element's own space: on the border box's left
-      // edge, less the border, less anything the element has been scrolled by.
-      //
-      // `rect` is in visual units and so is `clientX`, so the *difference* is a
-      // visual distance; it is divided by the ratio between the two boxes to bring
-      // it back into the space the zones are measured in. Without an ancestor
-      // transform and without a zoom the ratio is exactly 1 and the line is a
-      // no-op — which is what makes this a correction rather than a conversion.
-      const scale = layoutWidth > 0 && rect.width > 0 ? rect.width / layoutWidth : 1;
-      const x = (event.clientX - rect.left - element.clientLeft * scale) / scale + element.scrollLeft;
-      // The row is the same arithmetic on the other axis. The stage itself does not
-      // scroll vertically (in scroll mode the shadow host inside it does), so the
-      // rows divide what is on screen, not the chapter.
-      const layoutHeight = element.offsetHeight;
-      const height = layoutHeight > 0 ? layoutHeight : rect.height || element.clientHeight;
-      const scaleY = layoutHeight > 0 && rect.height > 0 ? rect.height / layoutHeight : 1;
-      const y = (event.clientY - rect.top - element.clientTop * scaleY) / scaleY;
-      const cell = (offset: number, size: number): number => (offset < size / 3 ? 0 : offset > (size * 2) / 3 ? 2 : 1);
-      handlers.onTapZone(cell(x, width), height > 0 ? cell(y, height) : 1);
+      const cell = tapCellAt(element, event.clientX, event.clientY);
+      if (!cell) return;
+      handlers.onTapZone(cell.column, cell.row);
     }
   };
 
