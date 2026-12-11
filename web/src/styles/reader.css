@@ -5698,47 +5698,12 @@ svg.icon {
     --desktop-page-width: 52rem;
   }
   /*
-   * A paged book on a wide screen is a spread: the paper widens from the single
-   * 52rem column to a two-page sheet bounded by real margins, and every element
-   * keyed to --desktop-page-width (paper, topbar, indicators, rail gutter) follows
-   * it together. The caps keep the columns readable — at the clamp floor a 1024px
-   * window still leaves ~460px per column, and the 100rem ceiling is where a
-   * spread stops gaining anything over margin. Scroll mode keeps the 52rem
-   * column: a continuous flow has no pages to spread.
-   */
-  .reader-screen[data-view="paged"] {
-    --desktop-page-width: min(100rem, calc(100vw - 2 * clamp(4rem, 10vw, 15rem)));
-  }
-  /*
-   * The footer card would sit over the spread's text — that is the one thing a
-   * reading surface must not do — so on a paged book it retires and its controls
-   * move into the right rail, in the margin beside the paper (WeRead's floating
-   * toolbar). Chapter progress stays readable in the bottom readouts, chapter
-   * jumps stay in the 目录 panel and on [ and ], and the corner pager buttons
-   * own the page turns.
-   */
-  .reader-screen[data-view="paged"] .footer {
-    display: none;
-  }
-  .reader-screen[data-view="paged"] .reader-rail .rail-action {
-    display: flex;
-  }
-  /*
-   * The rail hangs beside the paper like ribbon bookmarks: centred on the
-   * paper's right edge, inside the margin, never on the text.
-   */
-  .reader-screen[data-view="paged"] .reader-rail {
-    top: 50%;
-    bottom: auto;
-    max-height: min(80%, 34rem);
-    transform: translateY(-50%);
-    right: max(1rem, calc((100% - var(--desktop-page-width)) / 2 - 4.5rem));
-  }
-  /*
    * Anchored to the paper, not the screen: the same width token the paper
    * itself uses, so the buttons sit just inside the two bottom corners and
    * follow the paper when the window resizes. The row is on the bar layer and
-   * leaves with the chrome (the base rules above).
+   * leaves with the chrome (the base rules above). A spread needs a wider
+   * screen than this block's floor: the spread rules live in the 60rem block
+   * below, where two columns are still a readable measure.
    */
   .reader-pager {
     position: absolute;
@@ -5748,7 +5713,6 @@ svg.icon {
     width: var(--desktop-page-width);
     max-width: 100%;
     margin-inline: auto;
-    display: flex;
     align-items: center;
     justify-content: space-between;
     padding-inline: clamp(1rem, 3vw, 3.5rem);
@@ -5858,6 +5822,57 @@ svg.icon {
   }
   .reader-screen .section-title:first-child {
     margin-top: 0;
+  }
+}
+/*
+ * The desktop spread: a paged *reflowable* book on a wide screen.
+ *
+ * Gated on the book's layout (reader-screen writes data-layout) because a comic
+ * or PDF is a full-bleed page that never spreads, and it keeps the footer card —
+ * its whole-book page scrubber lives there. Gated on 60rem rather than this
+ * file's 48rem desktop floor because two columns of a 768px paper are ~190px —
+ * about twenty-three characters, which is not a measure, it is a gutter with
+ * delusions. From 60rem down the paged book reads as the single 52rem column
+ * with the footer card, exactly as it did before the spread existed.
+ *
+ * The paper widens from the 52rem column to a two-page sheet, and every element
+ * keyed to --desktop-page-width (paper, topbar, indicators) follows it together.
+ * The caps keep the columns readable — at the clamp floor a 1024px window still
+ * leaves ~460px per column, and the 100rem ceiling is where a spread stops
+ * gaining anything over margin. Scroll mode keeps the 52rem column: a
+ * continuous flow has no pages to spread.
+ */
+@media (min-width: 60rem) {
+  .reader-screen[data-view="paged"][data-layout="reflowable"] {
+    --desktop-page-width: min(100rem, calc(100vw - 2 * clamp(4rem, 10vw, 15rem)));
+  }
+  /*
+   * The footer card would sit over the spread's text — that is the one thing a
+   * reading surface must not do — so on a paged book it retires and its controls
+   * move into the right rail, in the margin beside the paper (WeRead's floating
+   * toolbar). Chapter progress stays readable in the bottom readouts, chapter
+   * jumps stay in the 目录 panel and on [ and ], and the corner pager buttons
+   * own the page turns.
+   */
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .footer {
+    display: none;
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reader-rail .rail-action {
+    display: flex;
+  }
+  /*
+   * The rail hangs beside the paper like ribbon bookmarks: centred on the
+   * paper's right edge, inside the margin, never on the text.
+   */
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reader-rail {
+    top: 50%;
+    bottom: auto;
+    max-height: min(80%, 34rem);
+    transform: translateY(-50%);
+    right: max(1rem, calc((100% - var(--desktop-page-width)) / 2 - 4.5rem));
+  }
+  .reader-screen[data-layout="reflowable"] .reader-pager {
+    display: flex;
   }
 }
 @media (max-width: 600px) {

@@ -3260,6 +3260,10 @@ export class ReaderScreen {
    * row from showing a value the reader has already changed.
    */
   private patch(patch: Partial<ChromeState>): void {
+    // The book's layout rides beside the view mode: the desktop stylesheet gives
+    // only a reflowable book the spread, the corner pagers and the rail — a comic
+    // or PDF keeps its full-bleed page and its footer scrubber.
+    this.element.dataset['layout'] = this.doc?.layout ?? 'reflowable';
     this.chrome = {
       ...this.chrome,
       ...patch,
