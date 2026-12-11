@@ -94,6 +94,21 @@ git push --force-with-lease origin local-patches
      访问发生在 App 外壳 effect 里）。
    实测：整页刷新 + SPA 往返 + 翻页/面板交互，控制台 0 条 React 警告。
 
+4. `fix(web): the 字号 dial pulls inline font sizes into the scale`
+   商业 EPUB（如中信版《适度不敬》）用**行内** `style="font-size:16px"` 的
+   span 包裹正文——行内声明不会被任何继承字号移动，阅读器的字号缩放只撑大了
+   容器：用户看到行距变宽、字纹丝不动。修复（`shadow.ts` +
+   `reader-view.ts`）：
+   - `fontScale ≠ 1`（用户明确调整字号）时 host 写
+     `data-font-scale="on"`，规则
+     `[style*='font-size:' i] { font-size: inherit !important }` 把行内字号
+     拉回继承链，随阅读器缩放；
+   - `fontScale = 1` 时规则关闭，原书排版（含版权页小字）逐字保留；
+   - 书自带 `<style>` 的类规则**不覆盖**：类字号走继承/em 已随缩放，标题的
+     相对排版（2em 等）保持形状。
+   实测（注入行内 16px span）：scale=1 → 16px 原样；scale=1.4 → 22.4px；
+   拨回 1 → 16px 恢复。
+
 ## 构建与部署（aliyun）
 
 镜像在本地构建（amd64），流式传输到服务器 `docker load`：
