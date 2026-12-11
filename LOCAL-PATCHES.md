@@ -77,8 +77,6 @@ git push --force-with-lease origin local-patches
    - 桌面设备首次打开默认翻页模式（`store/settings.ts`，已存过设置的不受影响）；
    - 规范记录在 `docs/ui.md` §3.10.1。
 
-上游若已修复同类问题，rebase 时丢弃对应提交即可。
-
 3. `fix(web): open and close the reader outside React's flush`
    阅读器的 chrome 是命令式 React root，每次 `patch()` 都以 `flushSync` 同步落
    DOM；而 `ReaderPage` 的挂载/清理 effect 本身可能运行在 React 的 flush 里
@@ -95,3 +93,26 @@ git push --force-with-lease origin local-patches
      `player.ts` 构造函数里的关闭图标绘制传 `false`（懒加载 `getPlayer` 首次
      访问发生在 App 外壳 effect 里）。
    实测：整页刷新 + SPA 往返 + 翻页/面板交互，控制台 0 条 React 警告。
+
+## 构建与部署（aliyun）
+
+镜像在本地构建（amd64），流式传输到服务器 `docker load`：
+
+```sh
+# Chromium 已由 WITH_CHROMIUM=false 裁掉（server/src 无一处引用浏览器，
+# 生产 reader-slim 一直无 Chromium 运行）；基础镜像走 daocloud 镜像源防
+# Docker Hub 拉取超时。
+docker buildx build --platform linux/amd64 -f server/Dockerfile \
+  --build-arg WITH_CHROMIUM=false \
+  --build-arg NODE_IMAGE=docker.m.daocloud.io/node:24-alpine \
+  -t reader-patched:20261211 .
+docker save reader-patched:20261211 | gzip | ssh aliyun 'gunzip | docker load'
+```
+
+服务器上 `/home/chengshi/reader-deploy/aliyun-compose.yml`：`image:` 改为
+`reader-patched:20261211`，删除 web-patch 的 3 行 volume 挂载（新镜像已含全部
+前端代码），`docker compose -f aliyun-compose.yml up -d reader`。数据卷
+`/srv/books` 与 `/srv/reader/data` 不动，账号/进度/书库原样保留；回滚 = 镜像名
+改回 `reader-slim:latest` 并恢复挂载。
+
+上游若已修复同类问题，rebase 时丢弃对应提交即可。
