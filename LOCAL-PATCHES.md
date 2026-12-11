@@ -78,3 +78,20 @@ git push --force-with-lease origin local-patches
    - 规范记录在 `docs/ui.md` §3.10.1。
 
 上游若已修复同类问题，rebase 时丢弃对应提交即可。
+
+3. `fix(web): open and close the reader outside React's flush`
+   阅读器的 chrome 是命令式 React root，每次 `patch()` 都以 `flushSync` 同步落
+   DOM；而 `ReaderPage` 的挂载/清理 effect 本身可能运行在 React 的 flush 里
+   （任意一处 `flushSync` 都会把待处理的 passive effect 一并冲刷），于是嵌套
+   flush/unmount 在控制台刷出成排警告（不影响行为，但淹没真实报错）：
+   - `ReaderPage.tsx`：`screen.open()` 与 `screen.dispose()` 里的
+     `this.ui.unmount()` 改到微任务执行（先取 `openAt` 再清空，cleanup 置
+     `cancelled` 防重复挂载）；微任务仍先于浏览器绘制，打开无闪空；
+   - `reader-screen.tsx`：`patch()` 开头对 `disposed` 早退（dispose 置位提前
+     到方法首行，其内部 `closeAlternatives` 不再给已移除的容器渲染）；
+     `renderChrome(sync = true)`，构造函数传 `false`——初始树只是占位，
+     `open()` 的首个同步 patch 会在绘制前重画完整 chrome；
+   - `shared/ui/render-root.ts`：`render(value, container, sync = true)`，
+     `player.ts` 构造函数里的关闭图标绘制传 `false`（懒加载 `getPlayer` 首次
+     访问发生在 App 外壳 effect 里）。
+   实测：整页刷新 + SPA 往返 + 翻页/面板交互，控制台 0 条 React 警告。
