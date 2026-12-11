@@ -318,6 +318,9 @@ export class ReaderScreen {
     // is what makes "cannot be half-hidden" true by construction rather than by two
     // rules that have to be kept in agreement.
     this.element.dataset['chrome'] = 'visible';
+    // The view mode rides on the container too: the desktop stylesheet widens the
+    // paper into a spread only when the book actually paginates (see reader.css).
+    this.element.dataset['view'] = this.settings.mode;
     // The reading theme (the app's, or 黑白灰) and the reading paper, on this
     // container only; see resolveReaderSurface.
     this.applyReadingTheme();
@@ -2865,6 +2868,7 @@ export class ReaderScreen {
     this.options.onSettingsChange(patch);
     Object.assign(this.settings, patch);
     if ('paper' in patch || 'paperFollowsDark' in patch) this.applyReadingTheme();
+    if ('mode' in patch) this.element.dataset['view'] = this.settings.mode;
     // Reading information changes only the chrome, never the book's pagination.
     if (Object.keys(patch).some((key) => !READOUT_FIELDS.some((field) => field.key === key))) {
       this.view?.applySettings(this.viewSettings());

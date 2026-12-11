@@ -154,6 +154,15 @@ export class SettingsStore {
   async load(): Promise<AppSettings> {
     if (this.loaded) return this.settings;
     const raw = await this.kv.get(KEY);
+    /*
+     * A device that never chose a page mode gets one that suits its shape: a
+     * desktop screen opens as a paged spread (the paper, the corner pager and
+     * the arrow keys all describe that shape), a phone keeps the continuous
+     * scroll it thumbs through. Read once here so both the no-settings first
+     * run and an older settings blob that predates the mode field take it.
+     */
+    const desktopViewport = typeof matchMedia === 'function' && matchMedia('(min-width: 48rem)').matches;
+    if (!raw && desktopViewport) this.settings.mode = 'paged';
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as Partial<AppSettings> & { shelfSort?: string };
@@ -189,6 +198,7 @@ export class SettingsStore {
         this.settings.tapZones = normalizeTapZones(parsed.tapZones, parsed.tapZone);
         if (typeof this.settings.paperFollowsDark !== 'boolean') this.settings.paperFollowsDark = true;
         if (typeof this.settings.focus !== 'boolean') this.settings.focus = false;
+        if (parsed.mode === undefined && desktopViewport) this.settings.mode = 'paged';
         if (!['list', 'grid'].includes(this.settings.exploreLayout))
           this.settings.exploreLayout = DEFAULT_APP_SETTINGS.exploreLayout;
         if (!['recent', 'added', 'title', 'author'].includes(this.settings.shelfSort)) {

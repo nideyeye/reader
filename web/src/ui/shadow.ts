@@ -334,6 +334,37 @@ const FLOW_STYLESHEET = `
 :host([data-paginated='true']) .book-flow > * {
   break-inside: auto;
 }
+/*
+ * Desktop spread: two columns per page.
+ *
+ * The page unit never changes — the pager's arithmetic (columnStrideBase,
+ * the turn distance, the drag) all measure the flow's clientWidth, and a
+ * "page" is whatever fills that width. With two columns and the same
+ * gap = 2 × page margin, the columns tile every half clientWidth from the
+ * padding edge (colWidth + gap = clientWidth / 2 exactly), so one clientWidth
+ * of scrollLeft is one *spread* and every existing page computation — count,
+ * index, stride, scrubber, drag, animation — describes spreads without a
+ * single changed line. A spread is the shape a paginated book has on a
+ * screen wider than one measure, which is the whole point of reading on one.
+ *
+ * column-width has to fall back to auto: the base rule's 100% would act as a
+ * minimum wider than the two columns and collapse the spread back to one.
+ * Declared before the fixed-layout rule below on purpose: a comic keeps its
+ * full-width single page even in paged mode.
+ */
+@media (min-width: 48rem) {
+  :host([data-paginated='true']) .book-flow {
+    column-count: 2;
+    column-width: auto;
+    /*
+     * A bottom margin under the columns: the corner pager sits in it, the way a
+     * book's page leaves the foot of the page clear. Constant across the chrome's
+     * states, like every other geometry here — hiding the bands must not re-flow
+     * the book.
+     */
+    padding-block-end: 2.75rem;
+  }
+}
 :host([data-layout='fixed']) .book-flow {
   width: 100%;
   height: 100%;

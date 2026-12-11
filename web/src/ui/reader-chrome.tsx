@@ -404,6 +404,36 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
         </div>
       )}
       <ReaderIndicators state={state} />
+      {/*
+        The desktop pager, at the reading paper's bottom corners (styles/reader.css
+        sizes and places it in the wide-screen block; every other screen hides it).
+        A page turn is the same one the keys and the tap zones use, and it crosses
+        chapter boundaries — the buttons only fall asleep at the book's own ends.
+      */}
+      <div className="reader-pager" hidden={!state.chromeVisible}>
+        <button
+          type="button"
+          className="pager-turn"
+          disabled={state.navigating || ((state.chapterStart ?? state.chapterIndex) <= 1 && state.pageInChapter <= 1)}
+          onClick={() => handlers.onTurnPage('previous')}
+        >
+          <Icon name="chevron-left" />
+          上一页
+        </button>
+        <button
+          type="button"
+          className="pager-turn"
+          disabled={
+            state.navigating ||
+            ((state.chapterEnd ?? state.chapterIndex) >= state.chapterCount &&
+              state.pageInChapter >= state.chapterPages)
+          }
+          onClick={() => handlers.onTurnPage('next')}
+        >
+          下一页
+          <Icon name="chevron-right" />
+        </button>
+      </div>
       <div className="reader-rail" role="toolbar" aria-label="阅读快捷操作">
         {/* Day/night picks the mode explicitly (leaving 跟随系统), keeping the theme on screen. */}
         <RailButton icon={dark ? 'sun' : 'moon'} label={dark ? '日间' : '夜间'} onClick={toggleNight} />
