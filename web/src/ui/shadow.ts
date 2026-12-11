@@ -357,12 +357,19 @@ const FLOW_STYLESHEET = `
     column-count: 2;
     column-width: auto;
     /*
-     * A bottom margin under the columns: the corner pager sits in it, the way a
-     * book's page leaves the foot of the page clear. Constant across the chrome's
-     * states, like every other geometry here — hiding the bands must not re-flow
-     * the book.
+     * Reserve the always-present desktop chrome inside the page itself: the
+     * floating topbar covers the paper's top edge (4.5rem of screen, of which
+     * 1.8rem is the host's own inset — 3.5rem of padding puts the first line
+     * a comfortable breath below it), and the corner pager row sits at the
+     * foot. A spread with padding-block 0 (the phone's rule) starts its
+     * continuation columns flush at the paper's top edge, under the topbar,
+     * and the first line there is drawn half-covered. Both insets are
+     * constant, so hiding the bands still re-flows nothing, and reader-view's
+     * trim subtracts this same padding before aligning the columns to the
+     * line grid (see screenHeight) — without that, every column boundary
+     * would land mid-line and slice a line across the spread.
      */
-    padding-block-end: 2.75rem;
+    padding-block: 3.5rem 3.25rem;
   }
 }
 :host([data-layout='fixed']) .book-flow {
