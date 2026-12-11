@@ -47,14 +47,21 @@ git push --force-with-lease origin local-patches
      纸面/顶栏/页脚/右栏/阅读信息一起自适应宽高（`web/src/styles/reader.css`）；
      纸面上下悬浮（顶部贴顶栏下沿、底部留 4rem 背景空隙），顶部阅读信息的章节
      字段不再入纸（顶栏书名下已有章节行）、底部阅读信息以纯文字落背景；
-   - 纸面内部预留常驻部件留白（上 3.5rem 清悬浮顶栏、下 3.25rem 清翻页按钮，
-     `shadow.ts`），`ReaderView.screenHeight` 扣除该留白后对齐行网格
-     （`reader-view.ts`）——续栏首行不再被顶栏盖住半行；
+   - 纸面内部预留常驻部件留白（上 2.25rem 作纸面内上边距——清顶栏的让位由纸面
+     自身的 inset 承担、下 3.25rem 清翻页按钮，`shadow.ts`），
+     `ReaderView.screenHeight` 扣除该留白后对齐行网格（`reader-view.ts`）——
+     续栏首行不再被顶栏盖住半行；
    - 纸面底部两角新增「上一页/下一页」胶囊按钮（`reader-chrome.tsx` +
      `.reader-pager`），与键盘方向键同一条翻页路径，可跨章，随工具栏显隐；
    - 翻页模式下底部工具卡隐藏，其控件（工具/目录/朗读/外观/设置）以圆形
      RailButton 移入右侧悬浮栏，悬在纸缘外边距、垂直居中（`rail-action` 类 +
-     桌面块 CSS），滚动模式底部工具卡不变；
+     桌面块 CSS），滚动模式底部工具卡不变；显隐规则用 `display: grid`（而非
+     flex）——按钮自身的居中是 grid + place-items，flex 会丢水平居中使图标
+     左偏 12px；
+   - 点击区域翻页不再顺手收起工具栏（桌面宽度 ≥48rem 且翻页模式，
+     `reader-screen.tsx` `desktopTapKeepsChrome`）：上游「点击翻页自动隐藏
+     工具栏」是手机向规则（点击是主要翻页方式、工具栏盖字），桌面工具栏悬在
+     正文之外，翻页时消失反而像 bug；中格「菜单」仍是显隐开关，手机端不变；
    - 桌面设备首次打开默认翻页模式（`store/settings.ts`，已存过设置的不受影响）；
    - 规范记录在 `docs/ui.md` §3.10.1。
 
