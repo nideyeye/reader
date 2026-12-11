@@ -371,13 +371,14 @@ const FLOW_STYLESHEET = `
     column-gap: calc(var(--reader-page-margin, 1.5rem) * 4);
     /*
      * Reserve the page's own breathing room: the paper starts under the floating
-     * topbar (inset 4.5rem, see reader.css), and the chapter label sits in the
-     * 2.25rem band this padding opens at the head of every column; the foot
-     * clears the corner pager row (which lives 4.5rem down, 2rem tall). Both
-     * insets are constant, so hiding the bands still re-flows nothing, and
-     * reader-view's trim subtracts this same padding before aligning the
-     * columns to the line grid (see screenHeight) — without that, every column
-     * boundary would land mid-line and slice a line across the spread.
+     * topbar (inset 4.5rem, see reader.css), and this 2.25rem band is the
+     * sheet's inner head margin — the topbar's chapter line already names the
+     * chapter, so the corner stays empty; the foot clears the corner pager row
+     * (which lives 4.5rem down, 2rem tall). Both insets are constant, so
+     * hiding the bands still re-flows nothing, and reader-view's trim
+     * subtracts this same padding before aligning the columns to the line
+     * grid (see screenHeight) — without that, every column boundary would
+     * land mid-line and slice a line across the spread.
      */
     padding-block: 2.25rem 3.25rem;
   }

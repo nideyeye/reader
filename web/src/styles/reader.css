@@ -5865,12 +5865,21 @@ svg.icon {
     background: transparent;
   }
   .reader-screen[data-view="paged"][data-layout="reflowable"] .reading-indicator-top {
-    /* Inside the paper, in the column's own top padding — WeRead's chapter
-       label in the sheet's top corner. */
+    /* Inside the paper, in the column's own top padding. */
     top: calc(4.5rem + 0.375rem);
     height: 1.5rem;
     padding-top: 0;
     padding-inline: clamp(1rem, 3vw, 3.5rem);
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reading-indicator-top [data-mode="chapter"] {
+    /*
+     * The floating topbar already names the chapter under the book title, so a
+     * chapter field in the top readout says the same thing twice on this
+     * surface — drop it. Every other field the reader configures for the top
+     * edge (time, progress, book) still renders in the sheet's corner, and the
+     * bottom readout keeps its chapter wherever the reader put it.
+     */
+    display: none;
   }
   .reader-screen[data-view="paged"][data-layout="reflowable"] .reading-indicator-bottom {
     /* On the backdrop, under the sheet's foot. */

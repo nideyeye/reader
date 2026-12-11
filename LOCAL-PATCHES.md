@@ -45,8 +45,8 @@ git push --force-with-lease origin local-patches
    - `reader-screen[data-view]` + `[data-layout]`（`reader-screen.tsx` patch 写入）驱动
      `--desktop-page-width` 加宽到 `min(100rem, 100vw - 2×clamp(4rem,10vw,15rem))`，
      纸面/顶栏/页脚/右栏/阅读信息一起自适应宽高（`web/src/styles/reader.css`）；
-     纸面上下悬浮（顶部贴顶栏下沿、底部留 4rem 背景空隙），章节名入纸、底部
-     阅读信息以纯文字落背景；
+     纸面上下悬浮（顶部贴顶栏下沿、底部留 4rem 背景空隙），顶部阅读信息的章节
+     字段不再入纸（顶栏书名下已有章节行）、底部阅读信息以纯文字落背景；
    - 纸面内部预留常驻部件留白（上 3.5rem 清悬浮顶栏、下 3.25rem 清翻页按钮，
      `shadow.ts`），`ReaderView.screenHeight` 扣除该留白后对齐行网格
      （`reader-view.ts`）——续栏首行不再被顶栏盖住半行；
