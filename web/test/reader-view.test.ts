@@ -892,7 +892,7 @@ describe('ReaderView reflow anchor', () => {
     expect(flow.scrollLeft).toBe(1000);
   });
 
-  it('returns the anchored line to the top of the viewport in scroll mode', async () => {
+  it('returns the anchored line to its own place in the window in scroll mode', async () => {
     const { view, frames } = viewWithClock(reflowableDoc(1));
     await view.open(0, 0);
     frames.splice(0).forEach((callback) => callback(0));
@@ -900,15 +900,18 @@ describe('ReaderView reflow anchor', () => {
     Object.defineProperty(host, 'clientHeight', { value: 800, configurable: true });
     Object.defineProperty(host, 'scrollHeight', { value: 9000, configurable: true });
     plantViewBox(new DOMRect(0, 0, 800, 800));
+    // The line the reader is on sits 10 px below the window's top.
     plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(10, 10, 500, 24));
     plantCaret(host.flow, 0);
 
     view.applySettings({ lineHeight: '1.8' });
     expect(frames).toHaveLength(1);
-    // The re-wrap pushed the anchored line 260 px down the document.
+    // The re-wrap pushed the anchored line 260 px down the document. Putting it
+    // back at *its* offset (10), not the window's top, is what makes a line the
+    // page turn left half clipped come back half clipped.
     plantRects([new DOMRect(10, 260, 8, 24)], new DOMRect(10, 260, 8, 24));
     frames.splice(0).forEach((callback) => callback(0));
-    expect(host.scrollTop).toBe(260);
+    expect(host.scrollTop).toBe(250);
   });
 
   it('keeps the same anchor across successive steps, so up-then-down returns', async () => {
