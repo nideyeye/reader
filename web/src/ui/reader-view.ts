@@ -619,6 +619,13 @@ export class ReaderView {
    */
   private reflowAnchor: { node: Node; offset: number } | null = null;
   private reflowAnchorFresh = false;
+  /**
+   * The anchored line's viewport offset when it was captured (its top minus the
+   * window's). Scroll mode restores that offset, not the window's very top: a page
+   * turn can leave the first line half clipped above the viewport, and lifting it
+   * to y=0 would shift the reader twenty pixels with every 行距 step.
+   */
+  private reflowAnchorTop = 0;
 
   applySettings(next?: Partial<ViewSettings>): void {
     const previous = this.settings;
@@ -1872,6 +1879,7 @@ export class ReaderView {
     if (!parent || !flow.contains(parent)) hit = { node: line.node, offset: 0 };
     this.reflowAnchor = hit;
     this.reflowAnchorFresh = hit !== null;
+    this.reflowAnchorTop = line.rect.top - box.top;
   }
 
   /**
@@ -1931,7 +1939,9 @@ export class ReaderView {
       this.scrollToColumnAt(scroller.scrollLeft + rect.left - box.left);
     } else {
       const limit = scroller.scrollHeight - scroller.clientHeight;
-      const target = scroller.scrollTop + rect.top - box.top;
+      // The line's captured viewport offset, not the window's top: a line the page
+      // turn had half clipped stays half clipped, so up-then-down is exact.
+      const target = scroller.scrollTop + rect.top - box.top - this.reflowAnchorTop;
       scroller.scrollTop = Math.min(Math.max(0, target), Math.max(0, limit));
     }
     return true;
