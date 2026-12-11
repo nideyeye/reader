@@ -1854,11 +1854,13 @@ export class ReaderView {
       caretRangeFromPoint?(x: number, y: number): Range | null;
     };
     let hit: { node: Node; offset: number } | null = null;
-    // A line that straddles the window's left edge starts before it: probe the
-    // first *visible* character, because a point left of the window is not a
-    // point the reader's eye is on (and hit-testing may refuse it entirely).
+    // A line can straddle the window's edges — in scroll mode a page turn leaves
+    // the top line half above the viewport. Probe the first *visible* character:
+    // a point outside the window is not a point the reader's eye is on, and
+    // hit-testing may refuse it, which used to degrade the anchor to the
+    // paragraph's first character and yank a scroll-mode reader half a screen up.
     const x = Math.max(line.rect.left, box.left) + 2;
-    const y = line.rect.top + line.rect.height / 2;
+    const y = (Math.max(line.rect.top, box.top) + Math.min(line.rect.bottom, box.bottom)) / 2;
     if (typeof probe.caretPositionFromPoint === 'function') {
       const position = probe.caretPositionFromPoint(x, y);
       hit = position ? { node: position.offsetNode, offset: position.offset } : null;
