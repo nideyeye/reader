@@ -20,13 +20,21 @@ import type { SyncEngine, SyncStatus } from '../core/sync.ts';
 import type { Platform } from '../core/platform.ts';
 import { ReaderView, type Position, type ViewSettings } from './reader-view.ts';
 import { makeAssetSigner } from '../net/asset-url.ts';
-import { attachGestures } from './gestures.ts';
+import { attachGestures, tapCellAt } from './gestures.ts';
 import { READOUT_FIELDS, type AppSettings } from '../store/settings.ts';
 import { createStagedDoc, isStagedKind, windowIndexOf } from '../formats/windowed.ts';
 import { pdfPageOf, pdfSectionId } from '../formats/pdf.ts';
 import { PdfRegionPainter } from '../formats/pdf-regions.ts';
 import type { BookDoc } from '../formats/types.ts';
 import type { ContentItem, TocEntry } from '../api/types.ts';
+
+/**
+ * How long after a tap-zone page turn further turning taps are swallowed (see
+ * onTapZone). Slightly above the browser's own double-click window (~300ms
+ * between clicks), so anything the browser would call a double click is one
+ * tap to us.
+ */
+const TURN_TAP_COOLDOWN_MS = 400;
 
 /** The directory of a chapter book, straight from its items: volumes and notes included. */
 const tocOf = (items: ContentItem[]): ChromeTocEntry[] =>
@@ -251,6 +259,11 @@ export class ReaderScreen {
   private toolsOpen = false;
   private annotation: AnnotationTarget | null = null;
   private annotationClosedAt = -Infinity;
+  /**
+   * When the last tap-zone page turn was issued, for the turn-tap cooldown (see
+   * onTapZone). Infinity-like initial value so the first tap is never swallowed.
+   */
+  private lastTurnTapAt = -Infinity;
   /** The note being read in place, and where its link leads if the reader wants to go there. */
   private footnote: { paragraphs: string[]; ref: string | null; fragment: string } | null = null;
   /** The chapter's pictures, open full screen on the one that was tapped. */
@@ -309,6 +322,36 @@ export class ReaderScreen {
       this.stage.removeEventListener('pointerdown', active);
       this.stage.removeEventListener('wheel', active);
       document.removeEventListener('visibilitychange', visibility);
+    });
+    /*
+     * A multi-click (double, triple) in a column whose action is a page turn is
+     * a reader who is turning pages too fast, not a request to select — but the
+     * browser derives its word (then paragraph) selection from the *second*
+     * mousedown's default action, so "点快了连点两次" turned a page AND
+     * highlighted whatever text the second click's layout position happened to
+     * fall on. Cancelling that mousedown (and the dblclick with it) before the
+     * selection ever starts removes the highlight; it does not touch the
+     * pointer layer, whose events are independent of the mouse defaults, and a
+     * drag that starts on a single click (detail 1) is untouched — selecting
+     * text to annotate still works from every cell. Columns set to 菜单 or
+     * 无操作 keep the native multi-click selection: a double click there is a
+     * deliberate "select this word", the one way to grab a phrase without
+     * dragging.
+     */
+    const cancelMultiClickSelect = (event: MouseEvent): void => {
+      if (event.detail < 2) return;
+      const cell = tapCellAt(this.stage, event.clientX, event.clientY);
+      if (!cell) return;
+      const action = tapActionAt(this.settings.tapZones, cell.column, cell.row, this.isRtl());
+      if (action === 'previous' || action === 'next' || action === 'previous-chapter' || action === 'next-chapter') {
+        event.preventDefault();
+      }
+    };
+    this.stage.addEventListener('mousedown', cancelMultiClickSelect, true);
+    this.stage.addEventListener('dblclick', cancelMultiClickSelect, true);
+    this.listeners.push(() => {
+      this.stage.removeEventListener('mousedown', cancelMultiClickSelect, true);
+      this.stage.removeEventListener('dblclick', cancelMultiClickSelect, true);
     });
 
     this.element = document.createElement('div');
@@ -2164,6 +2207,18 @@ export class ReaderScreen {
       return;
     }
     if (this.chromeVisible && !this.desktopTapKeepsChrome()) this.setChromeVisible(false);
+    /*
+     * 消抖: a turning tap that follows another turning tap too closely is
+     * swallowed whole — no page, no chrome change. Two clicks inside the
+     * double-click window are one reader intent ("next"), not two; letting the
+     * second through raced the first page's turn animation and its layout
+     * position under the pointer is what selected text on the way (the
+     * multi-click cancellation above handles the browser's own selection).
+     * One tap per window keeps 连点 twice from walking two pages.
+     */
+    const now = performance.now();
+    if (now - this.lastTurnTapAt < TURN_TAP_COOLDOWN_MS) return;
+    this.lastTurnTapAt = now;
     if (action === 'next' || action === 'previous') void this.turnPage(action);
     else void this.goToChapter(action === 'next-chapter' ? 1 : -1);
   }

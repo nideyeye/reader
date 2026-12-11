@@ -62,6 +62,10 @@ git push --force-with-lease origin local-patches
      `reader-screen.tsx` `desktopTapKeepsChrome`）：上游「点击翻页自动隐藏
      工具栏」是手机向规则（点击是主要翻页方式、工具栏盖字），桌面工具栏悬在
      正文之外，翻页时消失反而像 bug；中格「菜单」仍是显隐开关，手机端不变；
+   - 翻页/换章点击 400ms 消抖（`TURN_TAP_COOLDOWN_MS`，冷却内同列点击整体
+     忽略），并取消翻页列里双击/三击的原生选词（`mousedown detail≥2` 才取消，
+     拖拽选字不受影响；「菜单/无操作」列保留双击选词）——「点快了连点两次」
+     不会再翻一页同时选中正文；
    - 桌面设备首次打开默认翻页模式（`store/settings.ts`，已存过设置的不受影响）；
    - 规范记录在 `docs/ui.md` §3.10.1。
 
