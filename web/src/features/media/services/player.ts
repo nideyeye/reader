@@ -336,7 +336,7 @@ export class MediaPlayer extends EventTarget {
     this.miniClose.setAttribute('aria-label', '关闭播放器');
     this.miniClose.title = '关闭播放器';
     this.miniClose.addEventListener('click', () => void this.stop());
-    render(createElement(Icon, { name: 'close', size: 20 }), this.miniClose);
+    render(createElement(Icon, { name: 'close', size: 20 }), this.miniClose, false);
     this.mini.append(this.miniTitle, this.miniToggle, this.miniClose, this.miniTime, this.miniProgress);
     this.audioControls.className = 'media-audio-controls';
     this.chapterSeek.type = 'range';

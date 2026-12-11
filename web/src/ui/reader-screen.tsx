@@ -374,7 +374,7 @@ export class ReaderScreen {
     });
     this.element.style.cssText = 'flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative;';
     this.ui = createRoot(this.element);
-    this.renderChrome();
+    this.renderChrome(false);
 
     this.bindSyncStatus();
   }
@@ -400,8 +400,17 @@ export class ReaderScreen {
     else delete this.element.dataset['paper'];
   }
 
-  private renderChrome(): void {
-    flushSync(() =>
+  /**
+   * Renders the chrome tree. `sync` (the default) lands it in the DOM before
+   * this call returns — every patch is followed by code that reads or measures
+   * the chrome, so the flush is the point. The constructor passes false: it
+   * runs inside ReaderPage's mount effect, where a flushSync nests inside
+   * React's own flush and warns, and the tree it draws is a placeholder anyway
+   * — open()'s first patch redraws the full chrome synchronously in its
+   * microtask, before the browser paints.
+   */
+  private renderChrome(sync = true): void {
+    const render = () =>
       this.ui.render(
         <ReaderChrome
           tools={
@@ -611,8 +620,9 @@ export class ReaderScreen {
             onStopSpeech: () => this.stopSpeech(),
           }}
         />,
-      ),
-    );
+      );
+    if (sync) flushSync(render);
+    else render();
   }
 
   /**
@@ -1096,6 +1106,10 @@ export class ReaderScreen {
   }
 
   dispose(): void {
+    // First, before anything below can patch: a disposed screen must not render
+    // (see the guard on patch) — dispose itself runs inside React's effect
+    // cleanup, and a flushSync there is the lifecycle warning.
+    this.disposed = true;
     this.pdfLoading?.abort();
     this.doc?.pdf?.dispose();
     this.pdfRegions?.dispose();
@@ -1104,7 +1118,6 @@ export class ReaderScreen {
     this.closeAlternatives();
     this.chapterRefresh?.abort();
     this.stopPreview();
-    this.disposed = true;
     this.loadingToken += 1;
     this.viewEpoch += 1;
     this.tts?.dispose();
@@ -1124,7 +1137,15 @@ export class ReaderScreen {
     this.view = null;
     this.doc = null;
     this.manifest = null;
-    this.ui.unmount();
+    /*
+     * Unmount on a microtask: dispose runs inside React's effect cleanup, and a
+     * root unmounted synchronously there is "Attempted to synchronously unmount
+     * a root while React was already rendering". The screen's element is
+     * detached right after (the page's cleanup replaces the host's children),
+     * so nothing can touch the chrome in between — the microtask only lets
+     * React finish its own flush before this root comes down.
+     */
+    queueMicrotask(() => this.ui.unmount());
     // A native page view is a sibling of the WebView's content, so it does not
     // go away with the DOM this screen owns. Leaving it would put a comic page
     // on top of the shelf.
@@ -3340,6 +3361,11 @@ export class ReaderScreen {
    * row from showing a value the reader has already changed.
    */
   private patch(patch: Partial<ChromeState>): void {
+    // A disposed screen has no readers left to tell: dispose() closes the
+    // alternatives through this very method, and rendering a chrome for a
+    // container the tree already removed is also a flushSync inside React's
+    // effect cleanup — the console warning this guard exists to keep quiet.
+    if (this.disposed) return;
     // The book's layout rides beside the view mode: the desktop stylesheet gives
     // only a reflowable book the spread, the corner pagers and the rail — a comic
     // or PDF keeps its full-bleed page and its footer scrubber.

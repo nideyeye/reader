@@ -90,10 +90,27 @@ export function ReaderPage() {
     // Register the reader's own persistence hook. Calling runtime.flush() here
     // would recurse through runtime.registerReader while the app is flushing.
     const unregister = runtime.registerReader(book, () => screen.flushProgress());
-    void screen.open(book, openAt.current);
+    /*
+     * Open on a microtask, not inside the effect. The screen's opening patches
+     * end in flushSync — the chrome is an imperative root, and every patch must
+     * land in the DOM before the reader measures — but this effect itself can
+     * be running inside React's own flush: any flushSync anywhere in the app
+     * (another root's render) flushes the passive effects pending at that
+     * moment, this one among them. A flushSync nested in that scope is the
+     * console's "flushSync was called from inside a lifecycle method", one per
+     * patch. The microtask drains after the outer flush has returned, so the
+     * same patches land outside any render; it still runs before the browser
+     * paints, so the reader opens without a flash of an empty stage.
+     */
+    const restoreTo = openAt.current;
     // Only the first open goes there; a re-mount (settings, account) restores the saved position.
     openAt.current = '';
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void screen.open(book, restoreTo);
+    });
     return () => {
+      cancelled = true;
       unregister();
       const saved = screen.flushProgress();
       screen.dispose();
