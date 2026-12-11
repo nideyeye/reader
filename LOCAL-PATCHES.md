@@ -41,6 +41,9 @@ git push --force-with-lease origin local-patches
    - `reader-screen[data-view]` 驱动 `--desktop-page-width` 加宽到
      `min(100rem, 100vw - 2×clamp(4rem,10vw,15rem))`，纸面/顶栏/页脚/右栏/阅读信息
      一起自适应宽高（`web/src/styles/reader.css`）；
+   - 纸面内部预留常驻部件留白（上 3.5rem 清悬浮顶栏、下 3.25rem 清翻页按钮，
+     `shadow.ts`），`ReaderView.screenHeight` 扣除该留白后对齐行网格
+     （`reader-view.ts`）——续栏首行不再被顶栏盖住半行；
    - 纸面底部两角新增「上一页/下一页」胶囊按钮（`reader-chrome.tsx` +
      `.reader-pager`），与键盘方向键同一条翻页路径，可跨章，随工具栏显隐；
    - 桌面设备首次打开默认翻页模式（`store/settings.ts`，已存过设置的不受影响）；

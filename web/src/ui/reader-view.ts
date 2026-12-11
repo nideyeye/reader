@@ -2165,6 +2165,23 @@ export class ReaderView {
    * step by: a screen is what the viewport shows.
    */
   private screenHeight(): number {
+    /*
+     * On the desktop spread the flow carries its own block padding (shadow.ts:
+     * clearance for the floating topbar above and the corner pager below). The
+     * boxes the line grid has to fit are the *columns*, and they are clientHeight
+     * minus that padding — so the trim must chase the same number. Aligning
+     * clientHeight alone would leave every column a few pixels taller than a
+     * whole number of lines, and multicol would then break a line across the
+     * column boundary: half its glyphs at the foot of one column, half at the
+     * head of the next. Subtracting the padding keeps the loop closed all the
+     * same — the trim is still an inset on this box, so a write still moves this
+     * number one for one.
+     */
+    if (this.settings.mode === 'paged' && this.doc.layout !== 'fixed') {
+      const padding = getComputedStyle(this.scroller);
+      const block = parseFloat(padding.paddingTop) + parseFloat(padding.paddingBottom);
+      if (block > 0) return Math.max(1, this.scroller.clientHeight - block);
+    }
     return Math.max(1, this.scroller.clientHeight);
   }
 
