@@ -822,18 +822,55 @@ describe('ReaderView reflow anchor', () => {
     const proto = Range.prototype as unknown as Record<string, unknown>;
     delete proto.getClientRects;
     delete proto.getBoundingClientRect;
+    lineGrids.clear();
+    gridMockInstalled = false;
   });
 
-  /** Plants the caret probe jsdom lacks: it always "sees" the paragraph's first character. */
-  function plantCaret(flow: HTMLElement, offset: number): ReturnType<typeof vi.fn> {
-    const text = flow.querySelector('p')!.firstChild!;
-    const probe = document.createRange();
-    probe.setStart(text, offset);
-    probe.setEnd(text, Math.min(offset + 1, text.textContent!.length));
-    const caret = vi.fn(() => probe);
-    (document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint =
-      caret;
-    return caret;
+  /**
+   * A line grid for one text node: character ranges resolve to the line they sit on
+   * and node ranges to the lines they cover, so the capture's line-start search and
+   * the column scan can run without a layout engine. `top` is viewport-relative.
+   * Grids accumulate — one per text node — into a registry a single shared Range
+   * mock reads (`afterEach` clears the registry and drops the mock).
+   */
+  const lineGrids = new Map<Text, Array<{ top: number; left: number; from: number; to: number; width?: number }>>();
+  let gridMockInstalled = false;
+  type Ranged = Range & { startContainer: Text; endContainer: Text };
+  function plantLineGrid(
+    text: Text,
+    lines: Array<{ top: number; left: number; from: number; to: number; width?: number }>,
+  ): void {
+    lineGrids.set(text, lines);
+    if (gridMockInstalled) return;
+    gridMockInstalled = true;
+    const proto = Range.prototype as unknown as Record<string, unknown>;
+    const widthOf = (line: { width?: number }): number => line.width ?? 500;
+    const gridOf = (
+      range: Ranged,
+    ): Array<{ top: number; left: number; from: number; to: number; width?: number }> | null => {
+      if (range.startContainer !== range.endContainer) return null;
+      return lineGrids.get(range.startContainer) ?? null;
+    };
+    proto.getClientRects = function (this: Ranged) {
+      const grid = gridOf(this);
+      if (!grid) return [];
+      const from = this.startOffset;
+      const to = this.endOffset;
+      return grid
+        .filter((line) => line.to > from && line.from < to)
+        .map((line) => new DOMRect(line.left, line.top, widthOf(line), 24));
+    };
+    proto.getBoundingClientRect = function (this: Ranged) {
+      const grid = gridOf(this);
+      if (!grid) return new DOMRect(0, 0, 0, 0);
+      const from = this.startOffset;
+      const to = this.endOffset;
+      const first = grid.find((line) => line.to > from);
+      if (!first) return new DOMRect(0, 0, 0, 0);
+      if (to - from <= 1) return new DOMRect(first.left, first.top, 8, 24);
+      const last = [...grid].reverse().find((line) => line.from < to) ?? first;
+      return new DOMRect(first.left, first.top, widthOf(first), last.top + 24 - first.top);
+    };
   }
 
   /**
@@ -851,6 +888,28 @@ describe('ReaderView reflow anchor', () => {
 
   function plantViewBox(rect: DOMRect): void {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => rect);
+  }
+
+  /** A paragraph long enough to split mid-way: the caret can sit after its first characters. */
+  function paragraphDoc(): BookDoc {
+    const doc = reflowableDoc(1);
+    doc.sections[0]!.html = '<p>从前有一座山，山里有一座庙，庙里有一位老和尚。</p>';
+    return doc;
+  }
+
+  /**
+   * Element boxes that follow the strip: the scroller (and every unmarked element)
+   * is the reading window; an element carrying a page break sits at `breakStripLeft`
+   * in the chapter, so its viewport box moves with `scrollLeft` the way a real
+   * column does.
+   */
+  function plantElementBoxes(flow: HTMLElement, breakStripLeft: number, windowWidth: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset['readerPageBreak'] !== undefined) {
+        return new DOMRect(breakStripLeft - flow.scrollLeft, 10, 500, 24);
+      }
+      return new DOMRect(0, 0, windowWidth, 800);
+    });
   }
 
   /**
@@ -882,7 +941,6 @@ describe('ReaderView reflow anchor', () => {
     Object.defineProperty(flow, 'scrollWidth', { value: 3000, configurable: true });
     plantViewBox(new DOMRect(0, 0, 1000, 800));
     plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(10, 10, 500, 24));
-    plantCaret(flow, 0);
 
     view.applySettings({ lineHeight: '1.8' });
     expect(frames).toHaveLength(1);
@@ -902,7 +960,6 @@ describe('ReaderView reflow anchor', () => {
     plantViewBox(new DOMRect(0, 0, 800, 800));
     // The line the reader is on sits 10 px below the window's top.
     plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(10, 10, 500, 24));
-    plantCaret(host.flow, 0);
 
     view.applySettings({ lineHeight: '1.8' });
     expect(frames).toHaveLength(1);
@@ -915,7 +972,7 @@ describe('ReaderView reflow anchor', () => {
   });
 
   it('keeps the same anchor across successive steps, so up-then-down returns', async () => {
-    const { view, frames } = viewWithClock(reflowableDoc(1));
+    const { view, frames } = viewWithClock(paragraphDoc());
     await view.open(0, 0);
     frames.splice(0).forEach((callback) => callback(0));
     view.applySettings({ mode: 'paged' });
@@ -923,28 +980,84 @@ describe('ReaderView reflow anchor', () => {
     const flow = view.elementHost.flow;
     Object.defineProperty(flow, 'clientWidth', { value: 2000, configurable: true });
     Object.defineProperty(flow, 'scrollWidth', { value: 4000, configurable: true });
-    plantViewBox(new DOMRect(0, 0, 2000, 800));
-    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(1200, 10, 8, 24));
-    const caret = plantCaret(flow, 0);
+    plantElementBoxes(flow, 1000, 2000);
+    const text = '从前有一座山，山里有一座庙，庙里有一位老和尚。';
+    const node = flow.querySelector('p')!.firstChild as Text;
+
+    // Step one: the reader's line re-wrapped into the middle of a column (a line of
+    // the same column sits above it), so the page is made to *start* on it: the
+    // paragraph is split at the line's first character and a column break goes
+    // before the second half, which is then fronted.
+    plantLineGrid(node, [
+      { top: -30, left: 10, from: 0, to: 8 }, // above the window: clipped
+      { top: 10, left: 10, from: 8, to: 16 }, // the reader's line
+      { top: 60, left: 10, from: 16, to: 23 },
+    ]);
+    view.applySettings({ lineHeight: '1.8' });
+    plantLineGrid(node, [
+      { top: 10, left: 10, from: 0, to: 8 },
+      { top: 60, left: 10, from: 8, to: 16 },
+      { top: 120, left: 10, from: 16, to: 23 },
+    ]);
+    frames.splice(0).forEach((callback) => callback(0));
+    const breaks = flow.querySelectorAll<HTMLElement>('[data-reader-page-break]');
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0]!.dataset['readerPageBreak']).toBe('split');
+    expect(breaks[0]!.textContent).toBe(text.slice(8));
+    expect(flow.textContent).toBe(text); // split, not lost: nothing dropped or doubled
+    expect(flow.scrollLeft).toBe(1000);
+
+    // Step two: the anchor now opens the page (its line is the column's first), so
+    // no new surgery — the view holds still.
+    const tailNode = breaks[0]!.firstChild as Text;
+    plantLineGrid(node, [{ top: 10, left: 10, from: 0, to: 8 }]);
+    plantLineGrid(tailNode, [{ top: 10, left: 10, from: 0, to: 15 }]);
+    view.applySettings({ lineHeight: '1.6' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.scrollLeft).toBe(1000);
+    expect(flow.querySelectorAll('[data-reader-page-break]')).toHaveLength(1);
+
+    // Step three: the re-wrap puts the anchored line mid-column again — the stale
+    // break is undone (the paragraph is whole again before the measure) and a fresh
+    // one starts the page on the same words.
+    plantLineGrid(node, [{ top: 10, left: 10, from: 0, to: 8 }]);
+    plantLineGrid(tailNode, [{ top: 60, left: 10, from: 0, to: 15 }]);
+    view.applySettings({ lineHeight: '2.1' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.querySelectorAll('[data-reader-page-break]')).toHaveLength(1);
+    expect(flow.textContent).toBe(text);
+    expect(flow.scrollLeft).toBe(1000);
+  });
+
+  it('fronts the anchored column without surgery when its line already opens it', async () => {
+    const { view, frames } = viewWithClock(paragraphDoc());
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    Object.defineProperty(flow, 'clientWidth', { value: 2000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 4000, configurable: true });
+    plantElementBoxes(flow, 1000, 2000);
+    const node = flow.querySelector('p')!.firstChild as Text;
+    plantLineGrid(node, [{ top: 10, left: 1010, from: 0, to: 23 }]);
 
     view.applySettings({ lineHeight: '1.8' });
+    // The re-wrap kept the anchored line at the top of its column (no line above it
+    // in the same column): fronting the column is already exact, so the DOM stays
+    // untouched.
     frames.splice(0).forEach((callback) => callback(0));
-    expect(flow.scrollLeft).toBe(0);
-    const sampled = caret.mock.calls.length;
-    expect(sampled).toBe(1);
-
-    // The second step finds a different top line — but the first anchor's line is
-    // still on screen (rect 1200 inside the 2000 px window), so the capture must
-    // keep it rather than sample the new top line and drift backwards.
-    plantRects([new DOMRect(900, 10, 500, 24)], new DOMRect(1200, 10, 8, 24));
-    view.applySettings({ lineHeight: '1.2' });
-    frames.splice(0).forEach((callback) => callback(0));
-    expect(caret.mock.calls.length).toBe(sampled);
-    expect(flow.scrollLeft).toBe(0);
+    expect(flow.querySelectorAll('[data-reader-page-break]')).toHaveLength(0);
+    expect(flow.scrollLeft).toBe(1000);
   });
 
   it('drops a stale anchor once its line has left the page', async () => {
-    const { view, frames } = viewWithClock(reflowableDoc(1));
+    const doc = paragraphDoc();
+    // A heading above the paragraph: once the heading's line is visible above the
+    // anchored one, the anchored paragraph starts mid-column and its page is opened
+    // with a block-level break.
+    doc.sections[0]!.html = '<h2>题</h2><p>从前有一座山，山里有一座庙，庙里有一位老和尚。</p>';
+    const { view, frames } = viewWithClock(doc);
     await view.open(0, 0);
     frames.splice(0).forEach((callback) => callback(0));
     view.applySettings({ mode: 'paged' });
@@ -952,11 +1065,25 @@ describe('ReaderView reflow anchor', () => {
     const flow = view.elementHost.flow;
     Object.defineProperty(flow, 'clientWidth', { value: 1000, configurable: true });
     Object.defineProperty(flow, 'scrollWidth', { value: 3000, configurable: true });
-    plantViewBox(new DOMRect(0, 0, 1000, 800));
-    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(500, 10, 8, 24));
-    const caret = plantCaret(flow, 0);
+    plantElementBoxes(flow, 0, 1000);
+    const heading = flow.querySelector('h2')!.firstChild as Text;
+    const node = flow.querySelector('p')!.firstChild as Text;
+
+    // Phase one: the heading is clipped above the window; the paragraph's first line
+    // is the topmost one, so the anchor is its first character.
+    plantLineGrid(heading, [{ top: -30, left: 10, from: 0, to: 1 }]);
+    plantLineGrid(node, [{ top: 10, left: 10, from: 0, to: 23 }]);
     view.applySettings({ lineHeight: '1.8' });
     frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.scrollLeft).toBe(0);
+
+    // Phase two: a re-wrap shows the heading again, above the anchored line — the
+    // paragraph now starts mid-column, and the block itself carries the break.
+    plantLineGrid(heading, [{ top: 10, left: 10, from: 0, to: 1 }]);
+    plantLineGrid(node, [{ top: 60, left: 10, from: 0, to: 23 }]);
+    view.applySettings({ lineHeight: '1.6' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.querySelectorAll('[data-reader-page-break="block"]')).toHaveLength(1);
     expect(flow.scrollLeft).toBe(0);
 
     // The reader turns the page away (a real turn, so the saved fraction follows).
@@ -964,12 +1091,17 @@ describe('ReaderView reflow anchor', () => {
     expect(flow.scrollLeft).toBe(1000);
     // Then the viewport changes: the old anchor names the page behind and must
     // not yank the reader back to it.
-    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(-500, 10, 8, 24));
+    plantLineGrid(node, [{ top: 60, left: -700, from: 0, to: 23 }]);
     (view as unknown as { restoreOffset(): void }).restoreOffset();
     expect(flow.scrollLeft).toBe(1000);
-    // And the next typography change samples afresh.
-    view.applySettings({ lineHeight: '1.6' });
-    expect(caret.mock.calls.length).toBe(2);
+    // And the next typography change samples afresh: with the anchor gone, the
+    // restore follows the saved fraction — the fresh top line opens its column, so
+    // the stale block break stays behind as pagination, not as a yank.
+    plantLineGrid(heading, [{ top: -30, left: 10, from: 0, to: 1 }]);
+    plantLineGrid(node, [{ top: 10, left: 10, from: 0, to: 23 }]);
+    view.applySettings({ lineHeight: '2.1' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.scrollLeft).toBe(1000);
   });
 
   it('keeps the fraction restore when the caret API is absent', async () => {

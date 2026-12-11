@@ -626,6 +626,32 @@ export class ReaderView {
    * to y=0 would shift the reader twenty pixels with every 行距 step.
    */
   private reflowAnchorTop = 0;
+  /**
+   * True when the anchor names a caret the probe API actually answered (not the
+   * node-start fallback): only an exact character can carry a page break.
+   */
+  private reflowAnchorExact = false;
+  /**
+   * The page-start break this view inserted so a paged page can *begin* on the
+   * anchored line. Columns break where the layout breaks them, so fronting the
+   * anchored column still opens the page on an earlier sentence — in a spread that
+   * is up to half a page of somebody else's text before the reader's own line,
+   * which reads as exactly the drift this anchor exists to prevent. Splitting the
+   * line's block at the anchored character and breaking a column before the second
+   * half is what WeRead's repagination does. One break at a time; undone before the
+   * next restore so the natural pagination is what gets measured and re-split.
+   */
+  private reflowBreak: HTMLElement | null = null;
+  /** The block the break split (the tail's original head), for putting words back. */
+  private reflowBreakHead: HTMLElement | null = null;
+  /**
+   * The empty column appended when the break column turns out to be the chapter's
+   * last: the strip cannot scroll a window that starts there otherwise, and the
+   * anchored line would fall back to the right half of the final spread.
+   */
+  private reflowBreakPad: HTMLElement | null = null;
+  /** Inline declarations the break overrode on the book's own blocks, for the undo. */
+  private reflowBreakUndo: Array<{ el: HTMLElement; prop: string; prev: string | null }> = [];
 
   applySettings(next?: Partial<ViewSettings>): void {
     const previous = this.settings;
@@ -650,6 +676,9 @@ export class ReaderView {
       if (changed && changed.some((key) => TEXT_REFLOW_SETTINGS.has(key))) this.captureReflowAnchor();
     }
     if (next) this.settings = { ...this.settings, ...next };
+    // A mode switch changes what a page *is*: the break was a paged-mode column
+    // artifact, and scroll mode restores its own exact offsets without it.
+    if (changed?.includes('mode')) this.removeReflowBreak();
     // Remembered page counts were laid out under the old typography. Paint-only
     // settings (colours, the turn animation, which side turns forward) move nothing.
     if (!changed || changed.some((key) => !PAINT_ONLY_SETTINGS.has(key))) this.pageCache.clear();
@@ -828,6 +857,13 @@ export class ReaderView {
     // content has already dropped the box itself.
     this.searchAnchor = null;
     this.releaseObjectUrl();
+    // A chapter's content is rebuilt from scratch: the page-start break (and the
+    // words it anchored) belonged to the old DOM and are gone with it.
+    this.removeReflowBreak();
+    this.reflowBreakHead = null;
+    this.reflowAnchor = null;
+    this.reflowAnchorFresh = false;
+    this.reflowAnchorExact = false;
 
     if (this.doc.layout === 'fixed') {
       await this.renderFixed(section);
@@ -1846,40 +1882,68 @@ export class ReaderView {
       for (const rect of range.getClientRects()) {
         // Boxes outside the current window are other pages of the strip: the strip
         // tiles horizontally, so a client rect exists for text the reader cannot
-        // see, and anchoring on it would restore to a page they had left.
+        // see, and anchoring on it would restore to a page they had left. Whole-box
+        // containment, not overlap: a neighbouring column's first line can *touch*
+        // the window's edge and sit higher than this page's own first line (a tall
+        // plate on the left, plain text on the next page), and overlap would then
+        // anchor on words a page turn away.
         if (rect.width === 0 && rect.height === 0) continue;
         if (rect.bottom < box.top || rect.top > bandBottom) continue;
-        if (rect.right < box.left || rect.left > box.right) continue;
+        if (rect.left < box.left - 1 || rect.right > box.right + 1) continue;
         if (!line || rect.top < line.rect.top - 2 || (rect.top < line.rect.top + 2 && rect.left < line.rect.left)) {
           line = { node, rect: rect as DOMRect };
         }
       }
     }
     if (!line) return;
-    const probe = doc as Document & {
-      caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null;
-      caretRangeFromPoint?(x: number, y: number): Range | null;
-    };
-    let hit: { node: Node; offset: number } | null = null;
-    // A line can straddle the window's edges — in scroll mode a page turn leaves
-    // the top line half above the viewport. Probe the first *visible* character:
-    // a point outside the window is not a point the reader's eye is on, and
-    // hit-testing may refuse it, which used to degrade the anchor to the
-    // paragraph's first character and yank a scroll-mode reader half a screen up.
-    const x = Math.max(line.rect.left, box.left) + 2;
-    const y = (Math.max(line.rect.top, box.top) + Math.min(line.rect.bottom, box.bottom)) / 2;
-    if (typeof probe.caretPositionFromPoint === 'function') {
-      const position = probe.caretPositionFromPoint(x, y);
-      hit = position ? { node: position.offsetNode, offset: position.offset } : null;
-    } else if (typeof probe.caretRangeFromPoint === 'function') {
-      const range = probe.caretRangeFromPoint(x, y);
-      hit = range ? { node: range.startContainer, offset: range.startOffset } : null;
-    }
-    const parent = hit?.node ? (hit.node.nodeType === Node.TEXT_NODE ? hit.node.parentNode : hit.node) : null;
-    if (!parent || !flow.contains(parent)) hit = { node: line.node, offset: 0 };
-    this.reflowAnchor = hit;
-    this.reflowAnchorFresh = hit !== null;
+    // The character that begins the line is found *geometrically*, inside the line's
+    // own text node. A caret probe (`caretRangeFromPoint`) cannot do this: the flow
+    // lives in a shadow root, and a document-level hit test retargets to the host
+    // element — it never reaches the words (and at the window's top-left corner it
+    // lands on the page margin anyway). A binary search over the node's characters
+    // asks each one which line it is drawn on and stops at the first character of
+    // the anchor line: the reading order puts it at the line's leading edge (left in
+    // LTR, right in RTL), which is the character a page that starts on this line
+    // must begin with.
+    const offset = this.lineStartOffset(line.node, line.rect);
+    this.reflowAnchor = { node: line.node, offset };
+    this.reflowAnchorFresh = true;
+    this.reflowAnchorExact = true;
     this.reflowAnchorTop = line.rect.top - box.top;
+  }
+
+  /**
+   * The node offset of the character that begins the line drawn at `line`'s top.
+   *
+   * Binary-searched on "which line is this character drawn on": a character above
+   * the anchor line means the boundary is further along in DOM order, so the first
+   * character *not* on an earlier line is the line's start. A dozen range reads
+   * regardless of paragraph length, and no dependence on hit-testing.
+   */
+  private lineStartOffset(node: Text, line: DOMRect): number {
+    if (node.length === 0) return 0;
+    const doc = this.host.ownerDocument;
+    const above = (index: number): boolean => {
+      const range = doc.createRange();
+      try {
+        range.setStart(node, index);
+        range.setEnd(node, Math.min(node.length, index + 1));
+      } catch {
+        return false;
+      }
+      const rect = rangeRect(range);
+      if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+      return rect.top < line.top - 1;
+    };
+    if (!above(0)) return 0;
+    let low = 0;
+    let high = node.length;
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if (above(mid)) low = mid;
+      else high = mid;
+    }
+    return high;
   }
 
   /**
@@ -1919,14 +1983,208 @@ export class ReaderView {
   }
 
   /**
+   * Whether the anchor's line is the first line of its column in the *current*
+   * layout. Lines of the same column overlap the anchor's horizontally (columns sit
+   * side by side, a neighbouring column's boxes do not); any line higher in that
+   * column means the page would open on an earlier sentence without a break.
+   */
+  private anchorStartsColumn(rect: DOMRect, box: DOMRect): boolean {
+    const flow = this.host.flow;
+    const doc = flow.ownerDocument;
+    for (const node of textNodes(flow)) {
+      if (!node.data.trim()) continue;
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      if (typeof range.getClientRects !== 'function') return true;
+      for (const line of range.getClientRects()) {
+        if (line.width === 0 && line.height === 0) continue;
+        if (line.bottom < box.top || line.top > box.bottom) continue;
+        if (line.left < box.left - 1 || line.right > box.right + 1) continue;
+        if (line.top < rect.top - 2 && line.left < rect.right - 1 && line.right > rect.left + 1) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Undoes the page-start break, putting the split blocks back the way they were. */
+  private removeReflowBreak(): void {
+    const marked = this.reflowBreak;
+    const head = this.reflowBreakHead;
+    const pad = this.reflowBreakPad;
+    this.reflowBreak = null;
+    this.reflowBreakHead = null;
+    this.reflowBreakPad = null;
+    pad?.remove();
+    if (!marked) {
+      this.reflowBreakUndo = [];
+      return;
+    }
+    if (marked.dataset['readerPageBreak'] === 'split') {
+      // The lifted words go back *inside the block they were lifted from*, in order —
+      // the tail is a sibling of that block, so its children belong to the block, not
+      // to the block's parent. The anchor's own node moves with them and stays valid
+      // for the next capture.
+      const host = head?.parentNode ? head : marked.parentNode;
+      if (host) while (marked.firstChild) host.appendChild(marked.firstChild);
+      marked.remove();
+    }
+    marked.removeAttribute('data-reader-page-break');
+    for (const { el, prop, prev } of this.reflowBreakUndo) {
+      if (prev === null) el.style.removeProperty(prop);
+      else el.style.setProperty(prop, prev);
+    }
+    this.reflowBreakUndo = [];
+  }
+
+  /** Records an inline declaration the break overrode, for `removeReflowBreak`. */
+  private recordBreakUndo(el: HTMLElement, prop: string): void {
+    this.reflowBreakUndo.push({ el, prop, prev: el.style.getPropertyValue(prop) || null });
+  }
+
+  /**
+   * The block a break can start a page at: the nearest non-inline ancestor of the
+   * anchor under the flow (a paragraph, or the container that plays one).
+   */
+  private reflowBreakBlock(text: Text): HTMLElement | null {
+    let el: Element | null = text.parentElement;
+    const flow = this.host.flow;
+    while (el && el !== flow) {
+      const display = getComputedStyle(el).display;
+      // Inline wrappers (b, em, a …) pass through; any box can carry the break.
+      if (display !== 'inline' && display !== 'ruby') return el as HTMLElement;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  /**
+   * Breaks a column at the anchor's line and answers the element that now starts
+   * that column, or null when the anchor cannot carry one (no block, a decorated
+   * box) and the restore should just front the anchored column.
+   */
+  private insertReflowBreak(anchor: { node: Node; offset: number }): HTMLElement | null {
+    this.removeReflowBreak();
+    if (anchor.node.nodeType !== Node.TEXT_NODE) return null;
+    const text = anchor.node as Text;
+    const block = this.reflowBreakBlock(text);
+    if (!block || !block.parentNode) return null;
+    const doc = block.ownerDocument;
+    // Nothing readable before the anchor inside its block: the block itself can
+    // start the column, no surgery needed.
+    try {
+      const before = doc.createRange();
+      before.selectNodeContents(block);
+      before.setEnd(text, anchor.offset);
+      const head = before.cloneContents();
+      const startsBlock =
+        !(head.textContent ?? '').trim() && !head.querySelector('img,svg,video,audio,iframe,canvas,table,form');
+      if (startsBlock) {
+        this.recordBreakUndo(block, 'break-before');
+        block.style.setProperty('break-before', 'column');
+        block.style.setProperty('-webkit-column-break-before', 'always');
+        block.dataset['readerPageBreak'] = 'block';
+        this.reflowBreak = block;
+        this.padBreakColumn(block);
+        return block;
+      }
+    } catch {
+      return null;
+    }
+    // A mid-block line needs the block split at the character. Only plain flowing
+    // boxes split cleanly: anything drawn — border, background, list marker — would
+    // be duplicated on both halves, and those pages keep the column-fronting
+    // fallback.
+    const style = getComputedStyle(block);
+    // A side counts as drawn only when a line style is set: engines that keep the
+    // initial `medium` width under `border-style: none` (jsdom among them) must not
+    // be read as decorated.
+    const drawn = (side: 'Top' | 'Right' | 'Bottom' | 'Left'): boolean => {
+      const line = style[`border${side}Style`];
+      if (!line || line === 'none' || line === 'hidden') return false;
+      const width = style[`border${side}Width`];
+      return !!width && width !== '0px';
+    };
+    const decorated =
+      (style.backgroundColor &&
+        style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+        style.backgroundColor !== 'transparent') ||
+      (style.backgroundImage && style.backgroundImage !== 'none') ||
+      drawn('Top') ||
+      drawn('Right') ||
+      drawn('Bottom') ||
+      drawn('Left') ||
+      (style.boxShadow && style.boxShadow !== 'none');
+    if (decorated || (style.display && style.display !== 'block')) return null;
+    let frag: DocumentFragment;
+    try {
+      const rest = doc.createRange();
+      rest.setStart(text, anchor.offset);
+      rest.setEnd(block, block.childNodes.length);
+      frag = rest.extractContents();
+    } catch {
+      return null;
+    }
+    const visible =
+      frag.hasChildNodes() &&
+      ((frag.textContent ?? '').trim() || frag.querySelector('img,svg,video,audio,iframe,canvas,table,form'));
+    if (!visible) {
+      block.appendChild(frag); // put back what was lifted
+      return null;
+    }
+    const tail = block.cloneNode(false) as HTMLElement;
+    tail.appendChild(frag);
+    // The two halves are one paragraph to the eye: no gap between them, no
+    // first-line indent on the continuation.
+    this.recordBreakUndo(block, 'margin-bottom');
+    block.style.setProperty('margin-bottom', '0');
+    tail.style.setProperty('margin-top', '0');
+    tail.style.setProperty('text-indent', '0');
+    tail.style.setProperty('break-before', 'column');
+    tail.style.setProperty('-webkit-column-break-before', 'always');
+    tail.dataset['readerPageBreak'] = 'split';
+    block.parentNode!.insertBefore(tail, block.nextSibling);
+    this.reflowBreak = tail;
+    this.reflowBreakHead = block;
+    this.padBreakColumn(tail);
+    // The anchored character now lives at the head of the tail's first text node —
+    // re-point the anchor so the next capture still recognises it as visible.
+    const moved = textNodes(tail)[0];
+    if (moved) this.reflowAnchor = { node: moved, offset: 0 };
+    return tail;
+  }
+
+  /**
+   * Makes the break column reachable when it is the chapter's last: a window cannot
+   * start on a column the strip cannot scroll to, and without one more (empty)
+   * column the anchored line would fall back into the right half of the final
+   * spread — the exact drift the break exists to prevent. Only appended when the
+   * strip is short, so mid-chapter breaks displace nothing.
+   */
+  private padBreakColumn(broken: HTMLElement): void {
+    const scroller = this.scroller;
+    const box = scroller.getBoundingClientRect();
+    const stripLeft = broken.getBoundingClientRect().left - box.left + scroller.scrollLeft;
+    if (stripLeft + scroller.clientWidth <= scroller.scrollWidth) return;
+    const pad = broken.ownerDocument.createElement('div');
+    pad.style.setProperty('break-before', 'column');
+    pad.style.setProperty('break-inside', 'avoid');
+    pad.style.setProperty('height', '0');
+    pad.dataset['readerPageBreak'] = 'pad';
+    this.host.flow.appendChild(pad);
+    this.reflowBreakPad = pad;
+  }
+
+  /**
    * The other half of `captureReflowAnchor`: puts the anchored line back in front.
    *
-   * Paged mode fronts the *column that contains the anchored words* — columns break
-   * where the layout breaks them, so a column cannot be made to start on the anchor's
-   * exact line, but the words come back on screen, at or near the top of the page,
-   * and everything before them stays off-screen. Scroll mode moves the anchored line
-   * back to the top of the viewport. Both read the anchor's rect in the *new* layout,
-   * so the re-wrap is already done when this runs.
+   * Paged mode makes the page *start* on the anchored words: with an exact anchor
+   * the view breaks a column at that character (`insertReflowBreak`) and fronts the
+   * fresh column, so the first line is the reader's own — what WeRead's repagination
+   * does. Without an exact anchor (no caret API, a decorated block) it fronts the
+   * column that contains the words: the page may open an earlier sentence, at most
+   * half a page of it in a spread. Scroll mode moves the anchored line back to the
+   * viewport offset it was captured at. Both read the anchor's rect in the *new*
+   * layout, so the re-wrap is already done when this runs.
    */
   private restoreReflowAnchor(): boolean {
     const anchor = this.reflowAnchor;
@@ -1936,7 +2194,16 @@ export class ReaderView {
     const scroller = this.scroller;
     const box = scroller.getBoundingClientRect();
     if (this.settings.mode === 'paged') {
-      this.scrollToColumnAt(scroller.scrollLeft + rect.left - box.left);
+      let target = rect;
+      // Only a line that does *not* already open its column needs the surgery: when
+      // it does, fronting the column is already exact.
+      if (this.reflowAnchorExact && this.doc.layout !== 'fixed' && !this.anchorStartsColumn(rect, box)) {
+        const broken = this.insertReflowBreak(anchor);
+        // The break moved the words (and possibly undid a previous one): measure
+        // where they landed now, not where the pre-break layout had them.
+        target = broken ? broken.getBoundingClientRect() : (this.anchorBox(anchor) ?? rect);
+      }
+      this.scrollToColumnAt(scroller.scrollLeft + target.left - box.left);
     } else {
       const limit = scroller.scrollHeight - scroller.clientHeight;
       // The line's captured viewport offset, not the window's top: a line the page
@@ -2445,8 +2712,10 @@ export class ReaderView {
     if (this.settings.mode !== 'paged' || this.doc.layout === 'fixed' || this.settings.direction === 'rtl')
       return false;
     this.settleDrag();
-    const columns = this.columnCount();
-    this.drag = { base: this.columnIndex() * this.columnStride(columns), frame: null, finish: null };
+    // The drag starts from wherever the strip is aligned — a column boundary, which
+    // after an anchored restore can sit at an odd column, half a spread in.
+    const base = Math.round(this.scroller.scrollLeft / this.columnPitch()) * this.columnPitch();
+    this.drag = { base, frame: null, finish: null };
     return true;
   }
 
@@ -2469,16 +2738,20 @@ export class ReaderView {
   endDrag(direction: 'next' | 'previous' | null): boolean {
     const drag = this.drag;
     if (!drag) return false;
-    const columns = this.columnCount();
-    const stride = this.columnStride(columns);
-    const from = Math.round(drag.base / stride);
-    const target = direction ? from + (direction === 'next' ? 1 : -1) : from;
-    if (target < 0 || target >= columns) {
+    // Turns step a full page (perPageColumns columns) and stay on column boundaries:
+    // from an odd-column start the next page is the next two columns, not a re-aligned
+    // spread that would reshow a column the reader has seen.
+    const pitch = this.columnPitch();
+    const perPage = this.perPageColumns();
+    const maxPage = (this.columnCount() - 1) * perPage;
+    const from = Math.round(drag.base / pitch);
+    const target = direction ? from + (direction === 'next' ? perPage : -perPage) : from;
+    if (target < 0 || target > maxPage) {
       this.scroller.scrollLeft = drag.base;
       this.drag = null;
       return false;
     }
-    this.glide(target * stride, () => {
+    this.glide(target * pitch, () => {
       if (target !== from) this.emitPosition();
     });
     return target !== from;
@@ -2535,10 +2808,16 @@ export class ReaderView {
     this.settleDrag();
     const scroller = this.scroller;
     const columns = this.columnCount();
-    const current = this.columnIndex();
-    const target = current + delta;
-    if (target < 0 || target >= columns) return false;
-    scroller.scrollLeft = target * this.columnStride(columns);
+    const pitch = this.columnPitch();
+    // Step from wherever the strip is aligned, one *page* (perPageColumns columns) at
+    // a time: an anchored page can start at an odd column, and stepping the stride
+    // from there still shows two unseen columns. Counting from a page index instead
+    // would silently re-align every turn to the spreads and slide the words.
+    const perPage = this.perPageColumns();
+    const current = Math.round(scroller.scrollLeft / pitch);
+    const target = current + delta * perPage;
+    if (target < 0 || target > (columns - 1) * perPage) return false;
+    scroller.scrollLeft = target * pitch;
     this.emitPosition();
     return true;
   }
@@ -2560,7 +2839,10 @@ export class ReaderView {
   private columnIndex(): number {
     const columns = this.columnCount();
     const stride = this.columnStride(columns);
-    return Math.min(columns - 1, Math.max(0, Math.round(this.scroller.scrollLeft / stride)));
+    // Floor toward the spread the reader is *in*: an anchored page can start at an
+    // odd column — half a spread in — and round() would report the next spread,
+    // making the footer disagree with the page the words sit on.
+    return Math.min(columns - 1, Math.max(0, Math.floor(this.scroller.scrollLeft / stride + 0.25)));
   }
 
   /**
@@ -2586,6 +2868,23 @@ export class ReaderView {
   }
 
   /**
+   * The width one *column* of text occupies along the strip: the whole clientWidth
+   * in single-column mode, half of it in a spread (the columns tile at half
+   * clientWidth there — see the spread block in shadow.ts). Column starts sit at
+   * multiples of this pitch, and any of them is a coherent page start; the page
+   * *stride* the turns step by stays the clientWidth.
+   */
+  private columnPitch(): number {
+    const width = Math.max(1, this.scroller.clientWidth);
+    return this.settings.mode === 'paged' && this.settings.pageColumns === 'spread' ? width / 2 : width;
+  }
+
+  /** How many columns one page turn steps over (two in a spread, one otherwise). */
+  private perPageColumns(): number {
+    return Math.max(1, Math.round(this.columnStride(this.columnCount()) / this.columnPitch()));
+  }
+
+  /**
    * Lands paged mode on the page that contains `x`, a horizontal offset into the
    * chapter's column strip.
    *
@@ -2598,12 +2897,17 @@ export class ReaderView {
    * is a different column count, so `max * fraction` was almost never a boundary.
    */
   private scrollToColumnAt(x: number): void {
-    const columns = this.columnCount();
-    const stride = this.columnStride(columns);
-    // A hair of tolerance so an offset measured a sub-pixel short of a boundary
-    // still lands on the page that starts there, not on the one before it.
-    const page = Math.min(columns - 1, Math.max(0, Math.floor((x + 1) / stride)));
-    this.scroller.scrollLeft = page * stride;
+    // Land on a *column* boundary, not a spread boundary: a page restored onto the
+    // anchored words can begin at an odd column (the break `insertReflowBreak` made
+    // starts a fresh column there), and flooring to the spread would front the
+    // column *before* the words. Any column boundary is a coherent page — the
+    // window shows that column and the one after it — which is why the floor unit
+    // is the column pitch (half a clientWidth in a spread, the whole width in
+    // single-column mode) rather than the page stride the turns step by.
+    const pitch = this.columnPitch();
+    const page = Math.max(0, Math.floor((x + 1) / pitch));
+    const maxPage = Math.max(0, (this.columnCount() - 1) * this.perPageColumns());
+    this.scroller.scrollLeft = Math.min(page, maxPage) * pitch;
   }
 
   /**
@@ -2620,11 +2924,14 @@ export class ReaderView {
     if (this.drag) return;
     if (this.settings.mode !== 'paged' || this.doc.layout === 'fixed') return;
     const scroller = this.scroller;
-    const stride = this.columnStride(this.columnCount());
+    // Snap to a column boundary, not a spread boundary: an anchored page legitimately
+    // starts at an odd column, and snapping it to the spread would slide the words
+    // off the page's first line.
+    const pitch = this.columnPitch();
     const offset = scroller.scrollLeft;
-    const off = offset - Math.round(offset / stride) * stride;
+    const off = offset - Math.round(offset / pitch) * pitch;
     if (Math.abs(off) <= 1) return;
-    this.scrollToColumnAt(Math.round(offset / stride) * stride);
+    this.scrollToColumnAt(Math.round(offset / pitch) * pitch);
     this.emitPosition();
   }
 
