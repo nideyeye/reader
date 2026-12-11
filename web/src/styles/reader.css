@@ -5847,6 +5847,40 @@ svg.icon {
     --desktop-page-width: min(100rem, calc(100vw - 2 * clamp(4rem, 10vw, 15rem)));
   }
   /*
+   * The sheet floats: real gaps above and below the paper, WeRead-style, instead
+   * of a sheet that runs from the window's top edge to its bottom. The topbar
+   * keeps its band at the very top and the paper starts under it; the foot keeps
+   * a backdrop margin for the bottom readouts, which stop painting a paper band
+   * of their own down there and become plain text on the backdrop.
+   */
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .stage::before {
+    top: 4.5rem;
+    bottom: 4rem;
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .book-host {
+    inset-block-start: 4.5rem;
+    inset-block-end: calc(4rem + var(--reader-page-trim, 0px));
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reading-indicator {
+    background: transparent;
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reading-indicator-top {
+    /* Inside the paper, in the column's own top padding — WeRead's chapter
+       label in the sheet's top corner. */
+    top: calc(4.5rem + 0.375rem);
+    height: 1.5rem;
+    padding-top: 0;
+    padding-inline: clamp(1rem, 3vw, 3.5rem);
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reading-indicator-bottom {
+    /* On the backdrop, under the sheet's foot. */
+    bottom: 0.75rem;
+    height: 1.5rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-inline: clamp(1rem, 3vw, 3.5rem);
+  }
+  /*
    * The footer card would sit over the spread's text — that is the one thing a
    * reading surface must not do — so on a paged book it retires and its controls
    * move into the right rail, in the margin beside the paper (WeRead's floating
@@ -5862,6 +5896,10 @@ svg.icon {
        a flex box would drop the inline centering and pin every glyph to the
        button's left edge. */
     display: grid;
+  }
+  .reader-screen[data-view="paged"][data-layout="reflowable"] .reader-pager {
+    /* Inside the sheet's foot, which now sits 4rem above the window's edge. */
+    bottom: calc(4rem + 0.5rem);
   }
   /*
    * The rail hangs beside the paper like ribbon bookmarks: centred on the
