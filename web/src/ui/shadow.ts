@@ -357,6 +357,17 @@ const FLOW_STYLESHEET = `
     column-count: 2;
     column-width: auto;
     /*
+     * A spread breathes like a book: the page margin doubles for the desktop
+     * (the phone's 1.5rem margin is a thumb's width, a spread wants a
+     * WeRead-sized inner margin), and the gutter — which must stay exactly
+     * twice the inline padding for the columns to tile at half clientWidth,
+     * see the base rule — doubles with it. Both come from the reader's own
+     * page-margin setting, so a reader who wants tighter margins scales the
+     * whole geometry down proportionally.
+     */
+    padding-inline: calc(var(--reader-page-margin, 1.5rem) * 2);
+    column-gap: calc(var(--reader-page-margin, 1.5rem) * 4);
+    /*
      * Reserve the always-present desktop chrome inside the page itself: the
      * floating topbar covers the paper's top edge (4.5rem of screen, of which
      * 1.8rem is the host's own inset — 3.5rem of padding puts the first line
