@@ -798,6 +798,196 @@ describe('ReaderView settings', () => {
 });
 
 /**
+ * The reflow anchor.
+ *
+ * A typography change re-wraps the book, and the fraction `measureWithin` saves
+ * names a different sentence afterwards. These tests plant a caret probe (jsdom
+ * has no caret API) and hand the anchor a fixed rect, then check the restore
+ * moves the *scroller* to where the anchored words now are — paged fronts their
+ * column, scroll lifts their line back to the top.
+ */
+describe('ReaderView reflow anchor', () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+  });
+
+  afterEach(() => {
+    container.remove();
+    vi.restoreAllMocks();
+    delete (document as unknown as Record<string, unknown>).caretRangeFromPoint;
+    // jsdom's Range has no client rects at all; plantRects defines them.
+    const proto = Range.prototype as unknown as Record<string, unknown>;
+    delete proto.getClientRects;
+    delete proto.getBoundingClientRect;
+  });
+
+  /** Plants the caret probe jsdom lacks: it always "sees" the paragraph's first character. */
+  function plantCaret(flow: HTMLElement, offset: number): ReturnType<typeof vi.fn> {
+    const text = flow.querySelector('p')!.firstChild!;
+    const probe = document.createRange();
+    probe.setStart(text, offset);
+    probe.setEnd(text, Math.min(offset + 1, text.textContent!.length));
+    const caret = vi.fn(() => probe);
+    (document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint =
+      caret;
+    return caret;
+  }
+
+  /**
+   * Gives the layout jsdom lacks: every Range's boxes are fixed values, and every
+   * element's client rect is the reading window. The capture reads the line boxes
+   * (getClientRects), the restore reads the anchored character's box
+   * (getBoundingClientRect) — so a test plants line boxes first, re-plants the
+   * anchor's *new* box before flushing the frame, and reads the scroller.
+   */
+  function plantRects(clientRects: DOMRect[], boundingRect: DOMRect): void {
+    const proto = Range.prototype as unknown as Record<string, unknown>;
+    proto.getClientRects = () => clientRects;
+    proto.getBoundingClientRect = () => boundingRect;
+  }
+
+  function plantViewBox(rect: DOMRect): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => rect);
+  }
+
+  /**
+   * A view under a captured frame clock. Planted before `make` on purpose: the
+   * constructor itself runs `applySettings`, and its relayout frame has to land
+   * in `frames` or `relayoutPending` stays true through the whole test.
+   */
+  function viewWithClock(doc: BookDoc): { view: ReaderView; frames: FrameRequestCallback[] } {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const view = new ReaderView({ container, doc });
+    return { view, frames };
+  }
+
+  it('fronts the column holding the old first line after a line-height change', async () => {
+    const { view, frames } = viewWithClock(reflowableDoc(1));
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+
+    const flow = view.elementHost.flow;
+    // Three pages of 1000 px; the reader is on the first, whose top line sits at
+    // x 10 inside the window.
+    Object.defineProperty(flow, 'clientWidth', { value: 1000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 3000, configurable: true });
+    plantViewBox(new DOMRect(0, 0, 1000, 800));
+    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(10, 10, 500, 24));
+    plantCaret(flow, 0);
+
+    view.applySettings({ lineHeight: '1.8' });
+    expect(frames).toHaveLength(1);
+    // After the re-wrap the anchored words sit 1200 px into the strip: column 1.
+    plantRects([new DOMRect(1200, 10, 8, 24)], new DOMRect(1200, 10, 8, 24));
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.scrollLeft).toBe(1000);
+  });
+
+  it('returns the anchored line to the top of the viewport in scroll mode', async () => {
+    const { view, frames } = viewWithClock(reflowableDoc(1));
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    const host = view.elementHost;
+    Object.defineProperty(host, 'clientHeight', { value: 800, configurable: true });
+    Object.defineProperty(host, 'scrollHeight', { value: 9000, configurable: true });
+    plantViewBox(new DOMRect(0, 0, 800, 800));
+    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(10, 10, 500, 24));
+    plantCaret(host.flow, 0);
+
+    view.applySettings({ lineHeight: '1.8' });
+    expect(frames).toHaveLength(1);
+    // The re-wrap pushed the anchored line 260 px down the document.
+    plantRects([new DOMRect(10, 260, 8, 24)], new DOMRect(10, 260, 8, 24));
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(host.scrollTop).toBe(260);
+  });
+
+  it('keeps the same anchor across successive steps, so up-then-down returns', async () => {
+    const { view, frames } = viewWithClock(reflowableDoc(1));
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    Object.defineProperty(flow, 'clientWidth', { value: 2000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 4000, configurable: true });
+    plantViewBox(new DOMRect(0, 0, 2000, 800));
+    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(1200, 10, 8, 24));
+    const caret = plantCaret(flow, 0);
+
+    view.applySettings({ lineHeight: '1.8' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.scrollLeft).toBe(0);
+    const sampled = caret.mock.calls.length;
+    expect(sampled).toBe(1);
+
+    // The second step finds a different top line — but the first anchor's line is
+    // still on screen (rect 1200 inside the 2000 px window), so the capture must
+    // keep it rather than sample the new top line and drift backwards.
+    plantRects([new DOMRect(900, 10, 500, 24)], new DOMRect(1200, 10, 8, 24));
+    view.applySettings({ lineHeight: '1.2' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(caret.mock.calls.length).toBe(sampled);
+    expect(flow.scrollLeft).toBe(0);
+  });
+
+  it('drops a stale anchor once its line has left the page', async () => {
+    const { view, frames } = viewWithClock(reflowableDoc(1));
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    Object.defineProperty(flow, 'clientWidth', { value: 1000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 3000, configurable: true });
+    plantViewBox(new DOMRect(0, 0, 1000, 800));
+    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(500, 10, 8, 24));
+    const caret = plantCaret(flow, 0);
+    view.applySettings({ lineHeight: '1.8' });
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(flow.scrollLeft).toBe(0);
+
+    // The reader turns the page away (a real turn, so the saved fraction follows).
+    await view.next();
+    expect(flow.scrollLeft).toBe(1000);
+    // Then the viewport changes: the old anchor names the page behind and must
+    // not yank the reader back to it.
+    plantRects([new DOMRect(10, 10, 500, 24)], new DOMRect(-500, 10, 8, 24));
+    (view as unknown as { restoreOffset(): void }).restoreOffset();
+    expect(flow.scrollLeft).toBe(1000);
+    // And the next typography change samples afresh.
+    view.applySettings({ lineHeight: '1.6' });
+    expect(caret.mock.calls.length).toBe(2);
+  });
+
+  it('keeps the fraction restore when the caret API is absent', async () => {
+    const { view, frames } = viewWithClock(reflowableDoc(1));
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    Object.defineProperty(flow, 'clientWidth', { value: 1000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 3000, configurable: true });
+    // No caretRangeFromPoint planted — jsdom's own absence.
+
+    view.applySettings({ lineHeight: '1.8' });
+    frames.splice(0).forEach((callback) => callback(0));
+    // Fraction 0 of 3 columns is still page one: unchanged, no crash.
+    expect(flow.scrollLeft).toBe(0);
+  });
+});
+
+/**
  * 专注模式's arithmetic. The veils themselves need a layout and are reviewed in a
  * real browser (`tools/ui-review/focus-mode.mjs`); what can be wrong without one is
  * where the line sits and whether every paragraph can be reached.

@@ -9,7 +9,7 @@ import { bookPercentage, formatLocator, LOCATOR_OFFSET_ROUNDING_ERROR, parseLoca
 import { collectSpokenChunks, type SpokenChunk } from '../render/tts-text.ts';
 import { adoptWindow } from '../formats/windowed.ts';
 import { BOOK_RESOURCE_MARKER, chapterRefFromLink } from '../formats/book-resource.ts';
-import { anchorRange, readingText, selectedAnchor, type TextAnchor } from './text-anchor.ts';
+import { anchorRange, readingText, selectedAnchor, textNodes, type TextAnchor } from './text-anchor.ts';
 import { findGlossaryRanges, type GlossaryTermRef } from './glossary-marks.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
 import { chapterSpan, locateSpanPage, pagesPerByte, spanPageCounts, type MeasuredPages } from './chapter-span.ts';
@@ -179,6 +179,21 @@ const MAX_SEEK_HOPS = 8;
 
 /** Settings that repaint the page without moving anything on it. */
 const PAINT_ONLY_SETTINGS = new Set<keyof ViewSettings>(['brightness', 'focus', 'theme', 'pageAnimation', 'tapZone']);
+
+/**
+ * Settings that re-wrap the text under an unchanged page geometry: the same words,
+ * re-flowed. For these the reader's place is a *sentence*, not a fraction — see
+ * `captureReflowAnchor`.
+ */
+const TEXT_REFLOW_SETTINGS = new Set<keyof ViewSettings>([
+  'fontScale',
+  'fontFamily',
+  'lineHeight',
+  'txtIndent',
+  'txtParagraphGap',
+  'pageMargin',
+  'textAlign',
+]);
 
 /** A stand-in for the section index being out of range, so a caller need not guard. */
 const EMPTY_SECTION: Section = { id: '', label: '', depth: 0 };
@@ -592,6 +607,19 @@ export class ReaderView {
 
   private relayoutPending = false;
 
+  /*
+   * The line the reader's eye is on, remembered across successive typography
+   * changes. Re-sampling the *new* top line after every step would walk the
+   * reader backwards through the book one half-page at a time — after a re-wrap
+   * the old anchor often sits mid-column and the page's first line is an earlier
+   * sentence. Keeping the same anchor while it is still on screen is what makes
+   * 行距 up-then-down return to the same words. `fresh` marks an anchor captured
+   * for the pending restore; a stale one (left over after a page turn) is used
+   * only if its line is still in the window.
+   */
+  private reflowAnchor: { node: Node; offset: number } | null = null;
+  private reflowAnchorFresh = false;
+
   applySettings(next?: Partial<ViewSettings>): void {
     const previous = this.settings;
     // Brightness is an overlay over the page: nothing moves, so there is nothing to
@@ -604,7 +632,16 @@ export class ReaderView {
     // Capture the live position before typography changes its scroll extent — once
     // per frame. A drag delivers several steps before the restore below runs, and a
     // second measurement would read the half-reflowed page and lose the place.
-    if (next && relayout && !this.relayoutPending) this.measureWithin();
+    if (next && relayout && !this.relayoutPending) {
+      this.measureWithin();
+      // A fraction of the scroll extent survives a reflow only as a fraction: when
+      // 行间距 or 字号 changes how much text a page holds, the same fraction of a
+      // longer strip names different words, and the reader finds themselves pages
+      // into somebody else's sentence. So for the settings that re-wrap text in
+      // place, the place is pinned to words instead (the restore falls back to the
+      // fraction when the words cannot be found again).
+      if (changed && changed.some((key) => TEXT_REFLOW_SETTINGS.has(key))) this.captureReflowAnchor();
+    }
     if (next) this.settings = { ...this.settings, ...next };
     // Remembered page counts were laid out under the old typography. Paint-only
     // settings (colours, the turn animation, which side turns forward) move nothing.
@@ -1714,6 +1751,27 @@ export class ReaderView {
     // Before the offset is applied, because the page's height decides which offsets
     // exist: a trim applied afterwards would move the reader by the trim.
     this.syncPageTrim();
+    // Words first: when a typography change left an anchor, put the line the reader
+    // was reading back in front, whatever page it now begins on. The anchor outlives
+    // the restore — successive 行距 steps keep the same line until the reader turns
+    // the page away from it (a stale anchor is used only while still on screen, so a
+    // viewport change cannot yank a reader back to a page they had left).
+    if (this.reflowAnchor) {
+      const usable = this.reflowAnchorFresh || this.anchorVisible(this.reflowAnchor);
+      this.reflowAnchorFresh = false;
+      if (usable) {
+        const anchored = this.restoreReflowAnchor();
+        if (anchored) {
+          // Keep the fraction in step with the words: the next restore without an
+          // anchor (a viewport change, a reopen) must resume from where the reader
+          // actually is, not from the pre-reflow fraction.
+          this.measureWithin();
+          this.syncPageMask();
+          return;
+        }
+      }
+      this.reflowAnchor = null;
+    }
     if (this.settings.mode === 'paged') {
       // The fraction becomes a page *index* before it becomes an offset: the column
       // count may have changed since the fraction was measured, and `max * fraction`
@@ -1736,6 +1794,145 @@ export class ReaderView {
     }
     scroller.scrollTop = offset;
     this.syncPageMask();
+  }
+
+  /**
+   * Pins the reader's place to words before a typography change re-wraps the book.
+   *
+   * `measureWithin` saves *how far down the strip* the reader is; a 行间距 or 字号
+   * change re-wraps the strip, and a fraction of a differently-wrapped strip is a
+   * different sentence — the reader turned 行间距 up and found themselves reading
+   * other words. This instead remembers the caret position of the line the reader's
+   * eye is on: the topmost line the current page actually shows.
+   *
+   * The line is found geometrically — a walk over the section's text nodes, keeping
+   * the one whose first box sits highest in the reading window — because a
+   * `caret*FromPoint` probe at the window's top-left corner lands on the page
+   * margin or on a tap-zone overlay, not on the words. Only once the line is known
+   * does a probe at that line's own box pick the exact character; without a probe
+   * API the node's first character anchors instead, close enough for a line that
+   * is at most one line box tall. Failing to capture (an image-only page, no
+   * layout) leaves null and the restore falls back to the fraction.
+   */
+  private captureReflowAnchor(): void {
+    // The previous change's anchor still names the line the reader is on as long
+    // as it is visible: keep it. See the field's comment for why re-sampling the
+    // new top line each step is the bug, not the fix.
+    if (this.reflowAnchor && this.anchorVisible(this.reflowAnchor)) {
+      this.reflowAnchorFresh = true;
+      return;
+    }
+    this.reflowAnchor = null;
+    this.reflowAnchorFresh = false;
+    const flow = this.host.flow;
+    const doc = flow.ownerDocument;
+    const box = this.scroller.getBoundingClientRect();
+    // The reading window's top band: the first line is in it unless the page opens
+    // with a tall plate, in which case there is nothing sensible to anchor anyway.
+    const bandBottom = box.top + Math.min(box.height, 360);
+    let line: { node: Text; rect: DOMRect } | null = null;
+    for (const node of textNodes(flow)) {
+      if (!node.data.trim()) continue;
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      if (typeof range.getClientRects !== 'function') return;
+      for (const rect of range.getClientRects()) {
+        // Boxes outside the current window are other pages of the strip: the strip
+        // tiles horizontally, so a client rect exists for text the reader cannot
+        // see, and anchoring on it would restore to a page they had left.
+        if (rect.width === 0 && rect.height === 0) continue;
+        if (rect.bottom < box.top || rect.top > bandBottom) continue;
+        if (rect.right < box.left || rect.left > box.right) continue;
+        if (!line || rect.top < line.rect.top - 2 || (rect.top < line.rect.top + 2 && rect.left < line.rect.left)) {
+          line = { node, rect: rect as DOMRect };
+        }
+      }
+    }
+    if (!line) return;
+    const probe = doc as Document & {
+      caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null;
+      caretRangeFromPoint?(x: number, y: number): Range | null;
+    };
+    let hit: { node: Node; offset: number } | null = null;
+    // A line that straddles the window's left edge starts before it: probe the
+    // first *visible* character, because a point left of the window is not a
+    // point the reader's eye is on (and hit-testing may refuse it entirely).
+    const x = Math.max(line.rect.left, box.left) + 2;
+    const y = line.rect.top + line.rect.height / 2;
+    if (typeof probe.caretPositionFromPoint === 'function') {
+      const position = probe.caretPositionFromPoint(x, y);
+      hit = position ? { node: position.offsetNode, offset: position.offset } : null;
+    } else if (typeof probe.caretRangeFromPoint === 'function') {
+      const range = probe.caretRangeFromPoint(x, y);
+      hit = range ? { node: range.startContainer, offset: range.startOffset } : null;
+    }
+    const parent = hit?.node ? (hit.node.nodeType === Node.TEXT_NODE ? hit.node.parentNode : hit.node) : null;
+    if (!parent || !flow.contains(parent)) hit = { node: line.node, offset: 0 };
+    this.reflowAnchor = hit;
+    this.reflowAnchorFresh = hit !== null;
+  }
+
+  /**
+   * The box of the anchored character in the *current* layout, or null when the
+   * node has left the flow (another chapter) or this host cannot measure ranges.
+   */
+  private anchorBox(anchor: { node: Node; offset: number }): DOMRect | null {
+    const parent = anchor.node.nodeType === Node.TEXT_NODE ? anchor.node.parentNode : anchor.node;
+    if (!parent || !this.host.flow.contains(parent)) return null;
+    const range = this.host.ownerDocument.createRange();
+    try {
+      range.setStart(anchor.node, anchor.offset);
+      const end =
+        anchor.node.nodeType === Node.TEXT_NODE
+          ? Math.min(anchor.offset + 1, (anchor.node as Text).length)
+          : anchor.offset;
+      range.setEnd(anchor.node, end);
+    } catch {
+      return null;
+    }
+    const rect = rangeRect(range);
+    // A collapsed range in a text position can carry a zero rect in a host that
+    // cannot measure it; such a host has no geometry to anchor on at all.
+    if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0 && rect.left === 0)) return null;
+    return rect;
+  }
+
+  /** Whether the anchored line is on the page the reader is looking at right now. */
+  private anchorVisible(anchor: { node: Node; offset: number }): boolean {
+    const rect = this.anchorBox(anchor);
+    if (!rect) return false;
+    const box = this.scroller.getBoundingClientRect();
+    // In paged mode only the window's own columns count: the strip tiles
+    // horizontally and a box for another page exists all the same.
+    const horizontal = this.settings.mode !== 'paged' || (rect.right >= box.left && rect.left <= box.right);
+    return horizontal && rect.bottom >= box.top && rect.top <= box.bottom;
+  }
+
+  /**
+   * The other half of `captureReflowAnchor`: puts the anchored line back in front.
+   *
+   * Paged mode fronts the *column that contains the anchored words* — columns break
+   * where the layout breaks them, so a column cannot be made to start on the anchor's
+   * exact line, but the words come back on screen, at or near the top of the page,
+   * and everything before them stays off-screen. Scroll mode moves the anchored line
+   * back to the top of the viewport. Both read the anchor's rect in the *new* layout,
+   * so the re-wrap is already done when this runs.
+   */
+  private restoreReflowAnchor(): boolean {
+    const anchor = this.reflowAnchor;
+    if (!anchor) return false;
+    const rect = this.anchorBox(anchor);
+    if (!rect) return false;
+    const scroller = this.scroller;
+    const box = scroller.getBoundingClientRect();
+    if (this.settings.mode === 'paged') {
+      this.scrollToColumnAt(scroller.scrollLeft + rect.left - box.left);
+    } else {
+      const limit = scroller.scrollHeight - scroller.clientHeight;
+      const target = scroller.scrollTop + rect.top - box.top;
+      scroller.scrollTop = Math.min(Math.max(0, target), Math.max(0, limit));
+    }
+    return true;
   }
 
   private emitPosition(): void {
