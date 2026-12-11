@@ -437,6 +437,36 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
       <div className="reader-rail" role="toolbar" aria-label="阅读快捷操作">
         {/* Day/night picks the mode explicitly (leaving 跟随系统), keeping the theme on screen. */}
         <RailButton icon={dark ? 'sun' : 'moon'} label={dark ? '日间' : '夜间'} onClick={toggleNight} />
+        {/*
+          The footer's controls, again as rail buttons: on the desktop spread the
+          footer card would sit over the paper's text, so it stays behind and its
+          tools live here instead, in the margin WeRead-style (styles/reader.css
+          shows them only for a paged book on a wide screen; every other surface
+          keeps the footer).
+        */}
+        {handlers.onTools && (
+          <RailButton icon="search" label="工具" onClick={handlers.onTools} className="rail-action" />
+        )}
+        <RailButton icon="menu" label="目录" onClick={handlers.toggleToc} className="rail-action" />
+        <RailButton
+          icon="read-aloud"
+          label={state.tts.active ? '朗读中' : '朗读'}
+          pressed={state.tts.active}
+          onClick={() => handlers.toggleSettings('speech')}
+          className="rail-action"
+        />
+        <RailButton
+          icon="text-size"
+          label="外观"
+          onClick={() => handlers.toggleSettings('appearance')}
+          className="rail-action"
+        />
+        <RailButton
+          icon="settings"
+          label="设置"
+          onClick={() => handlers.toggleSettings('behavior')}
+          className="rail-action"
+        />
       </div>
       <div className="footer" hidden={!state.chromeVisible}>
         <div className="progress-row">
@@ -1604,17 +1634,20 @@ function RailButton({
   label,
   onClick,
   pressed,
+  className,
 }: {
   icon: IconName;
   label: string;
   onClick(): void;
   /** Set for a control whose state the icon already shows, so it reports it too. */
   pressed?: boolean;
+  /** Extra classes for a control that only some surfaces show (see .rail-action). */
+  className?: string;
 }): JSX.Element {
   return (
     <button
       type="button"
-      className="rail-button"
+      className={className === undefined ? 'rail-button' : `rail-button ${className}`}
       aria-label={label}
       title={label}
       {...(pressed === undefined ? {} : { 'aria-pressed': pressed })}
