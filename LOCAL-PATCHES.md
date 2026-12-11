@@ -38,8 +38,10 @@ git push --force-with-lease origin local-patches
    桌面翻页模式改为微信读书式的双栏对页（仅 ≥60rem 且 reflowable；漫画/PDF 与
    48–60rem 窗口保持原桌面形态——footer 卡 + 页码滑杆不受影响）：
    - ≥60rem 时 paged 模式 `column-count: 2`（`web/src/ui/shadow.ts`），一个页 = 一个
-     对页，翻页/拖拽/进度数学零改动；桌面页边距翻倍（`2 × 页边距`）、中缝
-     `4 × 页边距`（≈96px），保持中缝 = 2×栏内边距的精确铺排关系；
+     对页；桌面页边距翻倍（`2 × 页边距`）、中缝 `4 × 页边距`（≈96px），保持中缝
+     = 2×栏内边距的精确铺排关系；步进边界恒为 clientWidth（`reader-view.ts`：
+     `columnCount` 用 ceil 计半满末对页、`columnStride` 恒取 clientWidth——多栏
+     条带以半页宽铺排时，末对页半满会使闭式解 stride 偏移到栏中间）；
    - `reader-screen[data-view]` + `[data-layout]`（`reader-screen.tsx` patch 写入）驱动
      `--desktop-page-width` 加宽到 `min(100rem, 100vw - 2×clamp(4rem,10vw,15rem))`，
      纸面/顶栏/页脚/右栏/阅读信息一起自适应宽高（`web/src/styles/reader.css`）；
