@@ -113,6 +113,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   readoutBottomLeft: 'progress',
   readoutBottomRight: 'time',
   mode: 'scroll',
+  pageColumns: 'spread',
   fontScale: 1,
   lineHeight: 'inherit',
   theme: 'light',
@@ -199,6 +200,9 @@ export class SettingsStore {
         if (typeof this.settings.paperFollowsDark !== 'boolean') this.settings.paperFollowsDark = true;
         if (typeof this.settings.focus !== 'boolean') this.settings.focus = false;
         if (parsed.mode === undefined && desktopViewport) this.settings.mode = 'paged';
+        if (!['single', 'spread'].includes(this.settings.pageColumns)) {
+          this.settings.pageColumns = DEFAULT_APP_SETTINGS.pageColumns;
+        }
         if (!['list', 'grid'].includes(this.settings.exploreLayout))
           this.settings.exploreLayout = DEFAULT_APP_SETTINGS.exploreLayout;
         if (!['recent', 'added', 'title', 'author'].includes(this.settings.shelfSort)) {

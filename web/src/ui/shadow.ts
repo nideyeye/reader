@@ -353,9 +353,10 @@ const FLOW_STYLESHEET = `
  * full-width single page even in paged mode. The breakpoint matches the
  * stylesheet's spread block (reader.css): below 60rem two columns of a
  * ~760px paper are twenty-some characters wide, and one column reads better.
+ * 分栏方式 = 单页 keeps this block off entirely (see the single rule below).
  */
 @media (min-width: 60rem) {
-  :host([data-paginated='true']) .book-flow {
+  :host([data-paginated='true'][data-columns='spread']) .book-flow {
     column-count: 2;
     column-width: auto;
     /*
@@ -381,6 +382,24 @@ const FLOW_STYLESHEET = `
      * land mid-line and slice a line across the spread.
      */
     padding-block: 2.25rem 3.25rem;
+  }
+}
+/*
+ * Desktop single page (分栏方式 = 单页): the original desktop form, one column
+ * of the base measure, at every desktop width. The sheet keeps the base host
+ * insets (1.8rem, and the trim on the foot), the floating topbar still covers
+ * the paper's first 4.5rem, and the footer card — which the spread retires —
+ * stays. Without head padding a column starts under the topbar, half its first
+ * line covered: the same reason the spread reserves its own. The 3.5rem head
+ * plus the host's 1.8rem inset clears the topbar with a breath; the 3.25rem
+ * foot clears the corner-pager row the pager rule would occupy (single keeps
+ * the footer card instead, and the padding reads as its breathing room).
+ * reader-view's trim subtracts this padding before aligning the line grid, so
+ * a single page ends on a whole line just as a spread does.
+ */
+@media (min-width: 48rem) {
+  :host([data-paginated='true'][data-columns='single']) .book-flow {
+    padding-block: 3.5rem 3.25rem;
   }
 }
 :host([data-layout='fixed']) .book-flow {

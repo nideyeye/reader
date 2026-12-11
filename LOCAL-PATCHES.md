@@ -62,6 +62,14 @@ git push --force-with-lease origin local-patches
      `reader-screen.tsx` `desktopTapKeepsChrome`）：上游「点击翻页自动隐藏
      工具栏」是手机向规则（点击是主要翻页方式、工具栏盖字），桌面工具栏悬在
      正文之外，翻页时消失反而像 bug；中格「菜单」仍是显隐开关，手机端不变；
+   - 阅读设置新增「分栏方式」（单页/双栏，默认双栏，按设备保存，仅翻页 +
+     可重排版书籍时显示，位于「翻页方式」「翻页动画」之间）：reader-screen 写
+     `data-columns`、reader-view 写 host `data-columns`，双栏对页的全部规则
+     （shadow.ts 双栏几何、reader.css 纸面加宽/悬浮/footer 收起/右栏/翻页钮/
+     读数重排）都以 `[data-columns="spread"]` 为门控；「单页」在所有桌面宽度
+     回到原版形态（52rem 单栏 + 底部工具卡，无右栏动作/翻页钮），并补了页内
+     常驻留白（`shadow.ts` ≥48rem 单页规则，3.5rem/3.25rem）——首行不再被
+     悬浮顶栏盖住（48–60rem 区间的既有问题一并修复）；
    - 翻页/换章点击 400ms 消抖（`TURN_TAP_COOLDOWN_MS`，冷却内同列点击整体
      忽略），并取消翻页列里双击/三击的原生选词（`mousedown detail≥2` 才取消，
      拖拽选字不受影响；「菜单/无操作」列保留双击选词）——「点快了连点两次」
