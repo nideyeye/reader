@@ -1,0 +1,37 @@
+# 本地补丁分支维护说明
+
+本仓库 fork 自 [hectorqin/reader](https://github.com/hectorqin/reader)，用于阿里云上的自部署阅读器。
+
+## 分支模型
+
+- `main` — 与上游完全一致，**永不直接提交**。升级 = 从上游快进：
+  ```sh
+  git fetch upstream && git checkout main && git merge --ff-only upstream/main && git push origin main
+  ```
+- `local-patches` — 本地补丁分支（本分支）。所有自有修改都在这里，以补丁提交的形式
+  叠在 `main` 之上。
+
+## 升级流程（只从上游获取更新）
+
+```sh
+git fetch upstream
+git checkout main && git merge --ff-only upstream/main && git push origin main
+git checkout local-patches && git rebase upstream/main
+# 有冲突时按提交逐个解决；解决后：
+git push --force-with-lease origin local-patches
+```
+
+之后按上游 `server/Dockerfile` 重新构建镜像部署（或继续用原 reader-slim + 挂载补丁的
+旧方案直到切换）。
+
+## 补丁清单
+
+1. `fix(web): keep footnote marker icons inline and let alignment override book typography`
+   对应旧部署方案里 volume 挂载的 `web-patch/v4-client.js` / `v4-sw.js` /
+   `ReaderPage-fix3-note-align.js` 两个修复：
+   - 脚注角标图标保持行内，不再被章节插图规则 `display: block` 拉出去独占一行
+     （`web/src/ui/shadow.ts`）；
+   - 阅读设置的对齐选项通过 host 上的 `data-align` 属性盖过原书自带排版；
+     选「跟随原书」时完全不动原书样式（`shadow.ts` + `reader-view.ts`）。
+
+上游若已修复同类问题，rebase 时丢弃对应提交即可。
