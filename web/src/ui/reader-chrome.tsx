@@ -156,6 +156,7 @@ export interface ChromeState {
 
   // ---- the settings projection (see `settingsView` on the screen) ----
   mode: AppSettings['mode'];
+  pageColumns: AppSettings['pageColumns'];
   fontScale: number;
   lineHeight: string;
   theme: AppSettings['theme'];
@@ -1010,6 +1011,17 @@ function SettingsBody({ state, handlers }: { state: ChromeState; handlers: Chrom
               ]}
               value={state.focusMode === true ? 'on' : 'off'}
               onChange={(value) => handlers.onSetting({ focus: value === 'on' })}
+            />
+          ) : null}
+          {state.layout !== 'fixed' && state.mode === 'paged' ? (
+            <SegmentedRow
+              label="分栏方式"
+              options={[
+                { value: 'single', label: '单页' },
+                { value: 'spread', label: '双栏' },
+              ]}
+              value={state.pageColumns}
+              onChange={(value) => handlers.onSetting({ pageColumns: value as AppSettings['pageColumns'] })}
             />
           ) : null}
           <SegmentedRow

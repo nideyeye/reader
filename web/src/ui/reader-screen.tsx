@@ -364,6 +364,7 @@ export class ReaderScreen {
     // The view mode rides on the container too: the desktop stylesheet widens the
     // paper into a spread only when the book actually paginates (see reader.css).
     this.element.dataset['view'] = this.settings.mode;
+    this.element.dataset['columns'] = this.settings.pageColumns;
     // The reading theme (the app's, or 黑白灰) and the reading paper, on this
     // container only; see resolveReaderSurface.
     this.applyReadingTheme();
@@ -2105,6 +2106,7 @@ export class ReaderScreen {
   private viewSettings(): Partial<ViewSettings> {
     return {
       mode: this.settings.mode,
+      pageColumns: this.settings.pageColumns,
       fontScale: this.settings.fontScale,
       lineHeight: this.settings.lineHeight,
       theme: this.settings.theme,
@@ -2946,6 +2948,7 @@ export class ReaderScreen {
     Object.assign(this.settings, patch);
     if ('paper' in patch || 'paperFollowsDark' in patch) this.applyReadingTheme();
     if ('mode' in patch) this.element.dataset['view'] = this.settings.mode;
+    if ('pageColumns' in patch) this.element.dataset['columns'] = this.settings.pageColumns;
     // Reading information changes only the chrome, never the book's pagination.
     if (Object.keys(patch).some((key) => !READOUT_FIELDS.some((field) => field.key === key))) {
       this.view?.applySettings(this.viewSettings());
@@ -3380,6 +3383,7 @@ function emptyChromeSettings(): Partial<ChromeState> {
   return settingsView(
     {
       mode: 'scroll',
+      pageColumns: 'spread',
       fontScale: 1,
       lineHeight: 'inherit',
       theme: 'light',
@@ -3460,6 +3464,7 @@ function settingsView(
   const activeEngine = context.engine ?? context.availability.preferred;
   return {
     mode: settings.mode,
+    pageColumns: settings.pageColumns,
     readoutTopLeft: settings.readoutTopLeft,
     readoutTopRight: settings.readoutTopRight,
     readoutBottomLeft: settings.readoutBottomLeft,

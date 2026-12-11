@@ -113,6 +113,17 @@ export type TapZone = 'standard' | 'reversed';
 export interface ViewSettings {
   /** 'scroll' keeps the author's continuous flow; 'paged' paginates by column. */
   mode: 'scroll' | 'paged';
+  /**
+   * 分栏方式: what one page holds on a desktop screen, a paged book being read.
+   *
+   * 'spread' is the WeRead-style two-column spread — the wide floating sheet,
+   * the right rail, the corner pagers; 'single' is the original desktop page,
+   * the 52rem column with the footer card. Below 48rem a page is one column
+   * either way, and fixed-layout books (comics, PDF) never spread, so this only
+   * describes the reader's preference where both are possible. Per device, like
+   * the mode itself.
+   */
+  pageColumns: 'single' | 'spread';
   fontScale: number;
   lineHeight: string;
   theme: 'light' | 'sepia' | 'green' | 'dark';
@@ -175,6 +186,7 @@ const SCROLL_PIXEL_TOLERANCE = 1;
 
 const DEFAULT_SETTINGS: ViewSettings = {
   mode: 'scroll',
+  pageColumns: 'spread',
   fontScale: 1,
   lineHeight: 'inherit',
   theme: 'light',
@@ -598,6 +610,7 @@ export class ReaderView {
     // settings (colours, the turn animation, which side turns forward) move nothing.
     if (!changed || changed.some((key) => !PAINT_ONLY_SETTINGS.has(key))) this.pageCache.clear();
     this.host.setAttribute('data-paginated', String(this.settings.mode === 'paged'));
+    this.host.setAttribute('data-columns', this.settings.pageColumns);
     this.scheduleFocus();
     this.container.style.setProperty('--reader-font-scale', String(this.settings.fontScale));
     // `inherit` is what keeps the author's line-height; only an explicit user
