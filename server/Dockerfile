@@ -58,7 +58,18 @@ ENV NODE_ENV=production \
 # Alpine's busybox has no equivalent (`setpriv` lives in util-linux, which the
 # base image does not carry), and `su` there needs a password hash to be set up.
 # Alpine supplies ffprobe in ffmpeg; media scanning only invokes ffprobe.
-RUN apk add --no-cache su-exec chromium ffmpeg \
+#
+# WITH_CHROMIUM=false strips the browser for small-server deployments: nothing
+# in server/src spawns one (grep for chromium/puppeteer returns nothing), and
+# the 400MB-class box this fork deploys to never had it — reader-slim, the
+# flattened production image, has run without Chromium since it was cut.
+#
+#   docker build . -f server/Dockerfile --build-arg WITH_CHROMIUM=false -t reader:slim-local
+ARG WITH_CHROMIUM=true
+RUN set -eux; \
+    pkgs="su-exec ffmpeg"; \
+    if [ "$WITH_CHROMIUM" = "true" ]; then pkgs="$pkgs chromium"; fi; \
+    apk add --no-cache $pkgs \
  && ffprobe -version >/dev/null \
  && addgroup -S reader && adduser -S reader -G reader \
  && mkdir -p /data /books /app/public && chown -R reader:reader /data /books /app/public
