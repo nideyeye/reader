@@ -350,9 +350,11 @@ const FLOW_STYLESHEET = `
  * column-width has to fall back to auto: the base rule's 100% would act as a
  * minimum wider than the two columns and collapse the spread back to one.
  * Declared before the fixed-layout rule below on purpose: a comic keeps its
- * full-width single page even in paged mode.
+ * full-width single page even in paged mode. The breakpoint matches the
+ * stylesheet's spread block (reader.css): below 60rem two columns of a
+ * ~760px paper are twenty-some characters wide, and one column reads better.
  */
-@media (min-width: 48rem) {
+@media (min-width: 60rem) {
   :host([data-paginated='true']) .book-flow {
     column-count: 2;
     column-width: auto;

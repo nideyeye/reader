@@ -35,13 +35,14 @@ git push --force-with-lease origin local-patches
      选「跟随原书」时完全不动原书样式（`shadow.ts` + `reader-view.ts`）。
 
 2. `feat(web): desktop paged reading becomes a WeRead-style two-column spread`
-   桌面翻页模式改为微信读书式的双栏对页：
-   - ≥48rem 时 paged 模式 `column-count: 2`（`web/src/ui/shadow.ts`），一个页 = 一个
+   桌面翻页模式改为微信读书式的双栏对页（仅 ≥60rem 且 reflowable；漫画/PDF 与
+   48–60rem 窗口保持原桌面形态——footer 卡 + 页码滑杆不受影响）：
+   - ≥60rem 时 paged 模式 `column-count: 2`（`web/src/ui/shadow.ts`），一个页 = 一个
      对页，翻页/拖拽/进度数学零改动；桌面页边距翻倍（`2 × 页边距`）、中缝
      `4 × 页边距`（≈96px），保持中缝 = 2×栏内边距的精确铺排关系；
-   - `reader-screen[data-view]` 驱动 `--desktop-page-width` 加宽到
-     `min(100rem, 100vw - 2×clamp(4rem,10vw,15rem))`，纸面/顶栏/页脚/右栏/阅读信息
-     一起自适应宽高（`web/src/styles/reader.css`）；
+   - `reader-screen[data-view]` + `[data-layout]`（`reader-screen.tsx` patch 写入）驱动
+     `--desktop-page-width` 加宽到 `min(100rem, 100vw - 2×clamp(4rem,10vw,15rem))`，
+     纸面/顶栏/页脚/右栏/阅读信息一起自适应宽高（`web/src/styles/reader.css`）；
    - 纸面内部预留常驻部件留白（上 3.5rem 清悬浮顶栏、下 3.25rem 清翻页按钮，
      `shadow.ts`），`ReaderView.screenHeight` 扣除该留白后对齐行网格
      （`reader-view.ts`）——续栏首行不再被顶栏盖住半行；
