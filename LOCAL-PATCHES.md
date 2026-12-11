@@ -46,6 +46,9 @@ git push --force-with-lease origin local-patches
      （`reader-view.ts`）——续栏首行不再被顶栏盖住半行；
    - 纸面底部两角新增「上一页/下一页」胶囊按钮（`reader-chrome.tsx` +
      `.reader-pager`），与键盘方向键同一条翻页路径，可跨章，随工具栏显隐；
+   - 翻页模式下底部工具卡隐藏，其控件（工具/目录/朗读/外观/设置）以圆形
+     RailButton 移入右侧悬浮栏，悬在纸缘外边距、垂直居中（`rail-action` 类 +
+     桌面块 CSS），滚动模式底部工具卡不变；
    - 桌面设备首次打开默认翻页模式（`store/settings.ts`，已存过设置的不受影响）；
    - 规范记录在 `docs/ui.md` §3.10.1。
 

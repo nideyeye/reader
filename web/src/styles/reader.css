@@ -2550,6 +2550,15 @@ book-content {
   cursor: default;
 }
 
+/*
+ * The footer's controls, again as rail buttons for the desktop spread: hidden
+ * everywhere, shown only where the footer card retires (see the desktop block
+ * in reader.css), so no surface ever carries the same control twice.
+ */
+.rail-button.rail-action {
+  display: none;
+}
+
 /* ---- quick rows in the settings sheet ---- */
 
 /* ---- read-aloud bar ---- */
@@ -5701,12 +5710,29 @@ svg.icon {
     --desktop-page-width: min(100rem, calc(100vw - 2 * clamp(4rem, 10vw, 15rem)));
   }
   /*
-   * The pager row lives at the paper's bottom corners (like a book's), where the
-   * floating footer card never reaches; the footer lifts a pager-row clear of
-   * them for the narrower desktops where the two could meet.
+   * The footer card would sit over the spread's text — that is the one thing a
+   * reading surface must not do — so on a paged book it retires and its controls
+   * move into the right rail, in the margin beside the paper (WeRead's floating
+   * toolbar). Chapter progress stays readable in the bottom readouts, chapter
+   * jumps stay in the 目录 panel and on [ and ], and the corner pager buttons
+   * own the page turns.
    */
   .reader-screen[data-view="paged"] .footer {
-    bottom: calc(1.5rem + 2rem + 0.75rem);
+    display: none;
+  }
+  .reader-screen[data-view="paged"] .reader-rail .rail-action {
+    display: flex;
+  }
+  /*
+   * The rail hangs beside the paper like ribbon bookmarks: centred on the
+   * paper's right edge, inside the margin, never on the text.
+   */
+  .reader-screen[data-view="paged"] .reader-rail {
+    top: 50%;
+    bottom: auto;
+    max-height: min(80%, 34rem);
+    transform: translateY(-50%);
+    right: max(1rem, calc((100% - var(--desktop-page-width)) / 2 - 4.5rem));
   }
   /*
    * Anchored to the paper, not the screen: the same width token the paper
