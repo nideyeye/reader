@@ -34,4 +34,16 @@ git push --force-with-lease origin local-patches
    - 阅读设置的对齐选项通过 host 上的 `data-align` 属性盖过原书自带排版；
      选「跟随原书」时完全不动原书样式（`shadow.ts` + `reader-view.ts`）。
 
+2. `feat(web): desktop paged reading becomes a WeRead-style two-column spread`
+   桌面翻页模式改为微信读书式的双栏对页：
+   - ≥48rem 时 paged 模式 `column-count: 2`（`web/src/ui/shadow.ts`），一个页 = 一个
+     对页，翻页/拖拽/进度数学零改动；
+   - `reader-screen[data-view]` 驱动 `--desktop-page-width` 加宽到
+     `min(100rem, 100vw - 2×clamp(4rem,10vw,15rem))`，纸面/顶栏/页脚/右栏/阅读信息
+     一起自适应宽高（`web/src/styles/reader.css`）；
+   - 纸面底部两角新增「上一页/下一页」胶囊按钮（`reader-chrome.tsx` +
+     `.reader-pager`），与键盘方向键同一条翻页路径，可跨章，随工具栏显隐；
+   - 桌面设备首次打开默认翻页模式（`store/settings.ts`，已存过设置的不受影响）；
+   - 规范记录在 `docs/ui.md` §3.10.1。
+
 上游若已修复同类问题，rebase 时丢弃对应提交即可。
