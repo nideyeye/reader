@@ -611,6 +611,19 @@ export class ReaderView {
     if (!changed || changed.some((key) => !PAINT_ONLY_SETTINGS.has(key))) this.pageCache.clear();
     this.host.setAttribute('data-paginated', String(this.settings.mode === 'paged'));
     this.host.setAttribute('data-columns', this.settings.pageColumns);
+    /*
+     * 字号 ≠ 1 is an explicit act of typography: the reader is asking for their
+     * size, not the book's. Many commercial EPUBs (this fork's reporting book,
+     * a CITIC edition, among them) pin their text with *inline*
+     * `style="font-size:…px"` spans — declarations no inherited font-size can
+     * ever move, so the flow's own scale only inflated the containers and the
+     * reader saw line gaps widen around glyphs that stayed put. The attribute
+     * lets the stylesheet pull those inline sizes back into the inheritance
+     * chain — but only while the scale is actually off 1: at 1 the book's own
+     * typography, small-print copyright pages included, is left exactly as
+     * shipped.
+     */
+    this.host.setAttribute('data-font-scale', this.settings.fontScale === 1 ? 'off' : 'on');
     this.scheduleFocus();
     this.container.style.setProperty('--reader-font-scale', String(this.settings.fontScale));
     // `inherit` is what keeps the author's line-height; only an explicit user

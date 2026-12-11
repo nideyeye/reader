@@ -282,6 +282,23 @@ const FLOW_STYLESHEET = `
   isolation: isolate;
 }
 /*
+ * When the reader has actually moved the 字号 dial (the host's data-font-scale
+ * is "on" only while fontScale ≠ 1 — see applySettings in reader-view.ts),
+ * inline sizes come back into the inheritance chain: a span with an inline
+ * "font-size:16px" would otherwise ride out any inherited scale, and books
+ * that wrap whole paragraphs in such spans grew line gaps around glyphs that
+ * never changed. Inherit keeps the flow's scaled size — the inline ratio to
+ * its parent is lost, which is the price of a dial that wins; at scale 1 this
+ * rule is off and the book ships exactly as it was. The colon in the match
+ * keeps font-size-adjust styles from being swept in. Author style-element
+ * rules are NOT overridden — class-based sizes still scale with the flow
+ * (they inherit or use em) and deliberately-designed relative typography
+ * keeps its shape.
+ */
+:host([data-font-scale='on']) .book-flow [style*='font-size:' i] {
+  font-size: inherit !important;
+}
+/*
  * Paged: the column *is* the page.
  *
  * The vertical padding goes, and only the vertical: the flow is now a container
