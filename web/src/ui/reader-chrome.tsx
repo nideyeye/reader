@@ -14,6 +14,7 @@ import {
 } from '../shared/theme/theme.ts';
 import type { ChapterQuality } from '../api/sources.ts';
 import { Sheet } from './sheet.tsx';
+import { Markdown } from './ai-askbook.tsx';
 import type { SourcePage } from '../api/sources.ts';
 import { CatalogFeedback } from './catalog-feedback.tsx';
 import { FloatingNotice } from './floating-notice.tsx';
@@ -396,7 +397,9 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
       {state.aiSummary && (
         <Sheet title="AI 章节总结" onClose={() => handlers.onAiSummary?.()}>
           <article className="book-detail">
-            <p className="book-detail-description">{state.aiSummary}</p>
+            <div className="book-detail-description">
+              <Markdown text={state.aiSummary} />
+            </div>
           </article>
         </Sheet>
       )}

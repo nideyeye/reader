@@ -15,6 +15,7 @@
 import { type JSX, useRef, useState } from 'react';
 import { Sheet } from './sheet.tsx';
 import { Button } from './toolkit.tsx';
+import { Markdown } from './ai-askbook.tsx';
 
 export type AssistAction = 'translate' | 'explain' | 'ask';
 
@@ -116,7 +117,7 @@ export function AiAssistSheet({
         )}
         {answer && (
           <article className="ai-assist-answer" aria-live="polite">
-            {answer}
+            <Markdown text={answer} />
           </article>
         )}
         {answer && keep && asked && (

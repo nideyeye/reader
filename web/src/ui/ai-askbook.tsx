@@ -242,7 +242,7 @@ function Thinking({ reasoning, streaming }: { reasoning: string; streaming: bool
  * paragraphs. Built from text nodes only — an answer is model output, and model
  * output never becomes markup this app trusts.
  */
-function Markdown({ text }: { text: string }): JSX.Element {
+export function Markdown({ text }: { text: string }): JSX.Element {
   const blocks: Array<{
     kind: 'p' | 'li' | 'h';
     depth: number;
