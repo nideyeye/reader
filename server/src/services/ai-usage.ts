@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/index.ts';
 
-export type AiUsageFeature = 'summary' | 'assist' | 'companion_digest' | 'companion_recap' | 'scan';
+export type AiUsageFeature = 'summary' | 'assist' | 'companion_digest' | 'companion_recap' | 'askbook_chat' | 'scan';
 
 export interface RecordAiUsageInput {
   userId: string;

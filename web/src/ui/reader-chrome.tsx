@@ -97,6 +97,8 @@ export interface ChromeState {
   aiSummaryAvailable?: boolean;
   /** Whether the server offers 防剧透 AI 伴读 (前情提要 + 人物关系图谱). */
   aiCompanionAvailable?: boolean;
+  /** Whether the server offers AI 问书 (书内对话). */
+  aiAskbookAvailable?: boolean;
   /** 阅读记录 in 书籍信息: where this account has been in the book, newest first. */
   historyState?: 'loading' | 'ready' | 'offline' | 'error';
   history?: Array<{ locator: string; percentage: number; chapterTitle: string; device: string; updatedAt: number }>;
@@ -223,6 +225,7 @@ export interface ChromeHandlers {
   onBookInfo?(): void;
   onAiSummary?(): void;
   onAiCompanion?(): void;
+  onAiAskbook?(): void;
   onRefresh?(): void;
   onRefreshChapter?(): void;
   onAlternatives?(cursor?: string): void;
@@ -348,6 +351,14 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
               icon="users"
               disabled={state.navigating}
               onClick={() => handlers.onAiCompanion?.()}
+            />
+          )}
+          {state.aiAskbookAvailable && (
+            <IconButton
+              label="AI 问书"
+              icon="message-circle"
+              disabled={state.navigating}
+              onClick={() => handlers.onAiAskbook?.()}
             />
           )}
         </div>

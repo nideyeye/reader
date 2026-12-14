@@ -96,6 +96,12 @@ interface DigestRow {
 const DEFAULT_WINDOW = 8;
 const MAX_WINDOW = 20;
 const DIGEST_CHAPTER_CHAR_LIMIT = 12_000;
+/** Question/answer turns sent back to the model as conversation history. */
+const ASKBOOK_HISTORY_TURNS = 12;
+/** Question/answer turns kept in SQLite per reader×book; the newest win. */
+const ASKBOOK_KEEP_TURNS = 200;
+/** Completion budget for one askbook answer, so a chat cannot run away. */
+const ASKBOOK_MAX_TOKENS = 1200;
 /**
  * Version of the chapter text extraction behind `ai_chapter_digests`. Bump it
  * whenever extraction changes (1: ruby annotations removed). Only current
@@ -622,6 +628,298 @@ export class AiCompanionService {
       });
     }
     return result;
+  }
+
+  // ---- AI 问书（书内对话，历史存 SQLite，按用户×书籍跨设备同步）----
+
+  /** One stored turn of the book chat. */
+  async askbookHistory(
+    userId: string,
+    bookId: string,
+  ): Promise<Array<{ id: number; role: 'user' | 'assistant'; content: string; reasoning: string; createdAt: number }>> {
+    this.askbookTable();
+    const rows = this.ctx.db.all<{
+      id: number;
+      role: 'user' | 'assistant';
+      content: string;
+      reasoning: string;
+      created_at: number;
+    }>(
+      'SELECT id, role, content, reasoning, created_at FROM ai_askbook_messages WHERE user_id = ? AND book_id = ? ORDER BY id ASC',
+      userId,
+      bookId,
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      role: row.role,
+      content: row.content,
+      reasoning: row.reasoning,
+      createdAt: row.created_at,
+    }));
+  }
+
+  /** Starts a fresh conversation: every stored turn for this reader×book is dropped. */
+  async askbookClear(userId: string, bookId: string): Promise<void> {
+    this.askbookTable();
+    this.ctx.db.run('DELETE FROM ai_askbook_messages WHERE user_id = ? AND book_id = ?', userId, bookId);
+  }
+
+  /**
+   * One question, one streamed answer.
+   *
+   * The book's context is assembled server-side with the same anti-spoiler
+   * boundary the companion uses — the current chapter's text and the *cached*
+   * digests of earlier chapters, never anything past the reader's position — and
+   * the recent turns of the stored conversation ride along as messages. The
+   * upstream OpenAI-compatible stream is forwarded as `delta` / `reasoning` /
+   * `done` events through `emit`; when the answer completes, the question and the
+   * answer are stored for cross-device history.
+   */
+  async askbookChat(
+    userId: string,
+    bookId: string,
+    question: string,
+    options: { sectionIndex?: number } = {},
+    signal: AbortSignal,
+    emit: (event: { type: 'delta' | 'reasoning' | 'done'; content?: string }) => void,
+  ): Promise<void> {
+    const c = this.requireConfig();
+    const trimmed = question.trim();
+    if (!trimmed) throw badRequest('问题不能为空');
+    if (trimmed.length > 2000) throw badRequest('问题过长（最多 2000 字）');
+    const { book, manifest } = await this.loadManifest(userId, bookId);
+    if (!['text', 'reflowable'].includes(manifest.kind) || manifest.items.length === 0) {
+      throw badRequest('此格式暂不支持 AI 问书', 'UNSUPPORTED_FORMAT');
+    }
+    const uptoSeq = this.resolveUptoSeq(userId, bookId, manifest, options.sectionIndex);
+    const item = manifest.items[uptoSeq]!;
+    const overrides = new ReadingOverrideService(this.ctx.db).get(userId, bookId);
+    const loaded = await this.tryLoadSectionText(userId, bookId, book.format, item, overrides, signal);
+    const currentText = (loaded ?? '').slice(0, Math.min(c.maxInputChars, DIGEST_CHAPTER_CHAR_LIMIT));
+    // Cached digests only: an on-demand extraction here would run a whole chapter
+    // scan inside a chat request (and one the reader did not ask for).
+    const digests = this.readCachedDigests(bookId, c.model, uptoSeq, manifest.items);
+    this.askbookTable();
+    const turns = this.ctx.db
+      .all<{ id: number; role: 'user' | 'assistant'; content: string }>(
+        'SELECT id, role, content FROM ai_askbook_messages WHERE user_id = ? AND book_id = ? ORDER BY id DESC LIMIT ?',
+        userId,
+        bookId,
+        ASKBOOK_HISTORY_TURNS,
+      )
+      .reverse();
+
+    const toc = manifest.items
+      .slice(0, 300)
+      .map((entry, index) => `${index + 1}. ${entry.title}`)
+      .join('\n');
+    const context = [
+      `书名：《${book.title}》`,
+      `读者读到第 ${uptoSeq + 1}/${manifest.items.length} 章（${item.title}）`,
+      `目录（仅作定位参考）：\n${toc}`,
+      digests.length
+        ? `已读章节摘要（此前章节，仅供回忆，不是当前章）：\n${digests
+            .map((d) => `第 ${d.sectionSeq + 1} 章${d.chapterTitle ? `（${d.chapterTitle}）` : ''}：${d.digestText}`)
+            .join('\n')}`
+        : '（暂无已读章节摘要）',
+      currentText ? `当前章节《${item.title}》原文：\n<<<\n${currentText}\n>>>` : '（当前章节文本暂不可读）',
+    ].join('\n\n');
+    const system =
+      `你是《${book.title}》的阅读助手“AI 问书”，用${c.assistLanguage.trim() || '简体中文'}回答。` +
+      '规则：1) 只依据提供的书内材料回答；2) 材料没有的信息就说明“书中尚未读到或未提及”，绝不编造；' +
+      '3) 严禁提及、暗示或引用阅读进度之后的任何章节内容；4) 回答简洁清晰，可用少量 Markdown（加粗、列表）。';
+    const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+      { role: 'system', content: system },
+      ...turns.map((turn) => ({ role: turn.role, content: turn.content })),
+      {
+        role: 'user',
+        content: `${context}\n\n读者的问题：${trimmed}`,
+      },
+    ];
+
+    const base = c.baseUrl.replace(/\/$/, '');
+    const started = Date.now();
+    let response: Response;
+    try {
+      response = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${c.apiKey}` },
+        body: JSON.stringify({
+          model: c.model,
+          temperature: 0.3,
+          max_tokens: ASKBOOK_MAX_TOKENS,
+          stream: true,
+          messages,
+        }),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
+      });
+    } catch (error) {
+      this.usage.record({
+        userId,
+        bookId,
+        feature: 'askbook_chat',
+        model: c.model,
+        status: 502,
+        errorCode: 'AI_CONNECTION_FAILED',
+        errorMessage: error instanceof Error ? error.message : 'connection failed',
+        elapsedMs: Date.now() - started,
+      });
+      throw new AppError(502, 'AI_CONNECTION_FAILED', 'AI 连接失败或超时，请检查服务地址及网络');
+    }
+    if (!response.ok || !response.body) {
+      const rawErr = await response.text().catch(() => '');
+      const errInfo = parseUpstreamAiError(response.status, rawErr);
+      this.usage.record({
+        userId,
+        bookId,
+        feature: 'askbook_chat',
+        model: c.model,
+        status: response.status,
+        errorCode: errInfo.code,
+        errorMessage: errInfo.message,
+        resetsAt: errInfo.resetsAt,
+        elapsedMs: Date.now() - started,
+      });
+      throw new AppError(502, 'AI_REQUEST_FAILED', errInfo.message);
+    }
+
+    // Pass the upstream SSE through: text deltas go to the reader as `delta`,
+    // thinking deltas (qwen3-style reasoning_content) as `reasoning`.
+    let content = '';
+    let reasoning = '';
+    let usage: Record<string, unknown> | null = null;
+    try {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        signal.throwIfAborted();
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+        let boundary = buffer.indexOf('\n');
+        while (boundary !== -1) {
+          const line = buffer.slice(0, boundary).replace(/\r$/, '');
+          buffer = buffer.slice(boundary + 1);
+          boundary = buffer.indexOf('\n');
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === '[DONE]') continue;
+          let parsed: {
+            choices?: Array<{ delta?: { content?: string; reasoning_content?: string } }>;
+            usage?: Record<string, unknown>;
+          };
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          if (parsed.usage) usage = parsed.usage;
+          const delta = parsed.choices?.[0]?.delta;
+          if (delta?.reasoning_content) {
+            reasoning += delta.reasoning_content;
+            emit({ type: 'reasoning', content: delta.reasoning_content });
+          }
+          if (typeof delta?.content === 'string' && delta.content) {
+            content += delta.content;
+            emit({ type: 'delta', content: delta.content });
+          }
+        }
+      }
+    } finally {
+      void response.body.cancel().catch(() => {});
+    }
+    const elapsedMs = Date.now() - started;
+    if (!content.trim()) {
+      this.usage.record({
+        userId,
+        bookId,
+        feature: 'askbook_chat',
+        model: c.model,
+        ...extractTokenUsage({ usage }),
+        status: 502,
+        errorCode: 'AI_EMPTY_RESPONSE',
+        errorMessage: 'AI 未返回有效内容',
+        elapsedMs,
+      });
+      throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI 未返回有效内容');
+    }
+    const promptEstimate = Math.ceil(messages.reduce((sum, message) => sum + message.content.length, 0) / 3);
+    const completionEstimate = Math.ceil(content.length / 3);
+    const tokens = extractTokenUsage({ usage });
+    this.usage.record({
+      userId,
+      bookId,
+      feature: 'askbook_chat',
+      model: c.model,
+      ...(tokens.totalTokens
+        ? tokens
+        : {
+            promptTokens: promptEstimate,
+            completionTokens: completionEstimate,
+            totalTokens: promptEstimate + completionEstimate,
+          }),
+      status: 200,
+      elapsedMs,
+    });
+    // The exchange is stored only once it completed: an aborted stream leaves no
+    // half answer behind, so reopening the panel never shows a dangling reply.
+    if (!signal.aborted) {
+      const now = Date.now();
+      this.ctx.db.run(
+        'INSERT INTO ai_askbook_messages (user_id, book_id, role, content, reasoning, section_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        userId,
+        bookId,
+        'user',
+        trimmed,
+        '',
+        uptoSeq,
+        now,
+      );
+      this.ctx.db.run(
+        'INSERT INTO ai_askbook_messages (user_id, book_id, role, content, reasoning, section_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        userId,
+        bookId,
+        'assistant',
+        content,
+        reasoning,
+        uptoSeq,
+        now + 1,
+      );
+      this.askbookPrune(userId, bookId);
+    }
+    emit({ type: 'done' });
+  }
+
+  private askbookTable(): void {
+    this.ctx.db.run(`
+      CREATE TABLE IF NOT EXISTS ai_askbook_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        book_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+        content TEXT NOT NULL,
+        reasoning TEXT NOT NULL DEFAULT '',
+        section_index INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.db.run('CREATE INDEX IF NOT EXISTS idx_ai_askbook_user_book ON ai_askbook_messages(user_id, book_id, id)');
+  }
+
+  /** Keeps the stored conversation bounded: the newest turns win. */
+  private askbookPrune(userId: string, bookId: string): void {
+    this.ctx.db.run(
+      `DELETE FROM ai_askbook_messages WHERE user_id = ? AND book_id = ? AND id NOT IN (
+         SELECT id FROM ai_askbook_messages WHERE user_id = ? AND book_id = ? ORDER BY id DESC LIMIT ?
+       )`,
+      userId,
+      bookId,
+      userId,
+      bookId,
+      ASKBOOK_KEEP_TURNS,
+    );
   }
 
   private resolveUptoSeq(userId: string, bookId: string, manifest: Manifest, explicitSeq?: number): number {

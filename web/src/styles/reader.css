@@ -6762,6 +6762,155 @@ svg.icon {
   font-size: var(--text-label);
   cursor: pointer;
 }
+/*
+ * AI 问书: the WeRead-style book chat. A thread that scrolls (and follows the
+ * stream only while the reader is at the bottom), question bubbles on the right,
+ * answer cards on the left, and a composer pinned under the thread.
+ */
+.ai-askbook-sheet > .sheet-body {
+  overflow: hidden;
+}
+.ai-askbook {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: min(72vh, 44rem);
+  min-height: 0;
+}
+.ai-askbook-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-inline-end: var(--space-2);
+  scroll-behavior: smooth;
+}
+.ai-askbook-hint,
+.ai-askbook-status {
+  margin: auto;
+  text-align: center;
+  color: var(--reader-muted);
+  font-size: var(--text-label);
+  max-width: 24em;
+}
+.ai-askbook-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-label);
+}
+.ai-askbook-question {
+  align-self: flex-end;
+  max-width: 82%;
+  margin: 0;
+  padding: 0.55rem 0.9rem;
+  border-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-xs);
+  background: var(--color-brand-soft, var(--color-surface));
+  color: var(--color-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-askbook-answer {
+  align-self: flex-start;
+  max-width: 94%;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-md);
+  border-start-start-radius: var(--radius-xs);
+  border: 1px solid var(--reader-line);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+.ai-askbook-answer.is-streaming {
+  min-height: 3.2rem;
+}
+.ai-askbook-markdown p {
+  margin: 0 0 var(--space-2);
+}
+.ai-askbook-markdown p:last-child {
+  margin-bottom: 0;
+}
+.ai-askbook-markdown ul {
+  margin: 0 0 var(--space-2);
+  padding-inline-start: 1.4em;
+}
+.ai-askbook-markdown li {
+  margin: 0.15em 0;
+}
+.ai-askbook-markdown code {
+  padding: 0.05em 0.35em;
+  border-radius: var(--radius-xs);
+  background: var(--reader-line);
+  font-size: 0.92em;
+}
+.ai-askbook-thinking {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--reader-muted);
+}
+.ai-askbook-thinking > button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ai-askbook-thinking > p {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 3px solid var(--reader-line);
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.ai-askbook-composer {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.ai-askbook-composer input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 2.6rem;
+  padding: 0 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--reader-line);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.ai-askbook-composer input::placeholder {
+  color: var(--reader-muted);
+}
+.ai-askbook-composer input:disabled {
+  opacity: 0.6;
+}
+.ai-askbook-restart {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--reader-muted);
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+.ai-askbook-restart:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ai-askbook-restart:hover {
+    color: var(--color-ink);
+  }
+}
+@media (max-width: 700px) {
+  .ai-askbook {
+    height: min(64vh, 36rem);
+  }
+}
+
 .ai-glossary-pill.is-active {
   border-color: var(--color-brand);
   background: var(--color-brand-soft);

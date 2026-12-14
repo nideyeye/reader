@@ -1141,8 +1141,52 @@ export class ReaderApi {
   /** What the server's AI can do for a reader; older servers answer 404. */
   async aiCapabilities(
     options: RequestOptions = {},
-  ): Promise<{ summary: boolean; companion?: boolean; scan?: boolean; assist?: boolean }> {
+  ): Promise<{ summary: boolean; companion?: boolean; scan?: boolean; assist?: boolean; askbook?: boolean }> {
     return this.get('/api/v1/ai/capabilities', options);
+  }
+  /** Stored turns of the AI 问书 conversation for this reader×book. */
+  async aiAskbookHistory(bookId: string): Promise<{
+    messages: Array<{ id: number; role: 'user' | 'assistant'; content: string; reasoning: string; createdAt: number }>;
+  }> {
+    return this.get(`/api/v1/ai/askbook/history?bookId=${encodeURIComponent(bookId)}`);
+  }
+  /** Drops the whole stored conversation for this reader×book. */
+  async aiAskbookClear(bookId: string): Promise<{ cleared: boolean }> {
+    return this.call(`/api/v1/ai/askbook/history?bookId=${encodeURIComponent(bookId)}`, 'DELETE');
+  }
+  /**
+   * Asks one 问书 question and streams the answer through `handlers`.
+   *
+   * The answer is only stored server-side when the stream completes, so callers
+   * re-read the history to reconcile after any outcome (done, stop, error).
+   */
+  async aiAskbook(
+    bookId: string,
+    input: { question: string; sectionIndex?: number },
+    handlers: { onDelta(text: string): void; onReasoning(text: string): void },
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const response = await this.request(
+      '/api/v1/ai/askbook',
+      'POST',
+      { bookId, ...input },
+      {
+        stream: true,
+        ...(signal ? { signal } : {}),
+      },
+    );
+    if (!response.stream) throw new ApiError('server', 'AI 问书返回流缺失', 'AI_EMPTY_RESPONSE');
+    for await (const event of eventStream(response.stream, signal)) {
+      let data: { content?: string };
+      try {
+        data = JSON.parse(event.data) as { content?: string };
+      } catch {
+        data = {};
+      }
+      if (event.event === 'delta') handlers.onDelta(data.content ?? '');
+      else if (event.event === 'reasoning') handlers.onReasoning(data.content ?? '');
+      else if (event.event === 'done') return;
+    }
   }
   /** Translate, explain or answer a question about a passage the reader selected. */
   async aiAssist(

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../context.ts';
 import { authenticate, currentUser, requireAdmin } from '../auth.ts';
-import { badRequest } from '../../lib/errors.ts';
+import { AppError, badRequest } from '../../lib/errors.ts';
 import { AiService } from '../../services/ai.ts';
 import {
   AiCompanionService,
@@ -58,6 +58,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
       companion: c.enabled && c.summaryEnabled && configured,
       scan: c.enabled && c.scanEnabled && configured,
       assist: c.enabled && c.assistEnabled && configured,
+      askbook: c.enabled && c.summaryEnabled && configured,
     };
   });
   app.post<{ Body: { bookId: string; chapterId: string; content: string } }>(
@@ -140,6 +141,86 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
       ...(sectionIndex !== undefined ? { sectionIndex } : {}),
     });
   });
+  // AI 问书: a chat about the book, spoiler-free, streamed and stored per reader×book.
+  app.get('/api/v1/ai/askbook/history', { preHandler: auth }, async (req) => {
+    const query = req.query as Record<string, string | undefined>;
+    const bookId = (query.bookId ?? '').trim();
+    if (!bookId || bookId.length > 200) throw badRequest('缺少有效的 bookId');
+    return { messages: await companion.askbookHistory(currentUser(req).id, bookId) };
+  });
+  app.delete<{ Querystring: { bookId?: string } }>('/api/v1/ai/askbook/history', { preHandler: auth }, async (req) => {
+    const bookId = ((req.query as Record<string, string | undefined>).bookId ?? '').trim();
+    if (!bookId || bookId.length > 200) throw badRequest('缺少有效的 bookId');
+    await companion.askbookClear(currentUser(req).id, bookId);
+    return { cleared: true };
+  });
+  app.post<{
+    Body: { bookId: string; question: string; sectionIndex?: number };
+  }>(
+    '/api/v1/ai/askbook',
+    {
+      preHandler: auth,
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['bookId', 'question'],
+          properties: {
+            bookId: { type: 'string', minLength: 1, maxLength: 200 },
+            question: { type: 'string', minLength: 1, maxLength: 2000 },
+            sectionIndex: { type: 'integer', minimum: 0, maximum: 1_000_000 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { bookId, question, sectionIndex } = req.body;
+      // SSE takes over the raw reply — but only when the first delta arrives: the
+      // pre-flight checks (config, book format, context loading) run before that,
+      // so their failures still reach the client as normal mapped HTTP errors.
+      await withSignal(req, reply, async (signal) => {
+        let started = false;
+        const start = () => {
+          if (started) return;
+          started = true;
+          reply.hijack();
+          reply.raw.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+            'x-accel-buffering': 'no',
+          });
+        };
+        const write = (event: { type: 'delta' | 'reasoning' | 'done'; content?: string }) => {
+          if (!reply.raw.writableEnded) {
+            reply.raw.write(`event: ${event.type}\ndata: ${JSON.stringify({ content: event.content ?? '' })}\n\n`);
+          }
+        };
+        try {
+          await companion.askbookChat(
+            currentUser(req).id,
+            bookId,
+            question,
+            { ...(sectionIndex !== undefined ? { sectionIndex } : {}) },
+            signal,
+            (event) => {
+              if (event.type === 'delta' || event.type === 'reasoning') start();
+              write(event);
+            },
+          );
+        } catch (error) {
+          if (!started) throw error;
+          // Headers are gone; the failure rides the stream as a terminal delta.
+          if (!signal.aborted) {
+            const message = error instanceof AppError ? error.message : 'AI 请求失败，请稍后再试';
+            write({ type: 'delta', content: `⚠️ ${message}` });
+            write({ type: 'done' });
+          }
+        }
+      });
+      return reply;
+    },
+  );
   // A question about a passage the reader selected. The lengths are checked again in the service, which words the refusal.
   app.post<{
     Body: {

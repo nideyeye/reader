@@ -74,6 +74,7 @@ import { ReadingTimeTracker } from '../features/stats/reading-time.ts';
 import { noteInMarkup } from './footnote.ts';
 import { AiAssistSheet, type AssistAction } from './ai-assist.tsx';
 import { AiCompanionSheet, GlossaryEntrySheet, type CompanionEntity } from './ai-companion.tsx';
+import { AiAskbookSheet } from './ai-askbook.tsx';
 import { ImageViewer, type ViewerImage } from './image-viewer.tsx';
 import { Sheet } from './sheet.tsx';
 import { Button } from './toolkit.tsx';
@@ -276,6 +277,7 @@ export class ReaderScreen {
   private assist: { anchor: TextAnchor; quote: string; context: string } | null = null;
   /** Whether the spoiler-free AI companion sheet is open. */
   private companionOpen = false;
+  private askbookOpen = false;
   /** Cached spoiler-free glossary entries for inline underlines in the open chapter. */
   private glossaryEntries = new Map<string, CompanionEntity>();
   private glossaryUptoSeq = 0;
@@ -442,6 +444,32 @@ export class ReaderScreen {
                   }}
                 />
               )}
+              {this.askbookOpen && this.book && (
+                <AiAskbookSheet
+                  key={this.book.id}
+                  bookId={this.book.id}
+                  bookTitle={this.book.title}
+                  history={() => this.options.api.aiAskbookHistory(this.book!.id)}
+                  ask={(question, handlers, signal) =>
+                    this.options.api.aiAskbook(
+                      this.book!.id,
+                      {
+                        question,
+                        ...(this.chrome.chapterIndex > 0 ? { sectionIndex: this.chrome.chapterIndex - 1 } : {}),
+                      },
+                      handlers,
+                      signal,
+                    )
+                  }
+                  clear={async () => {
+                    await this.options.api.aiAskbookClear(this.book!.id);
+                  }}
+                  onClose={() => {
+                    this.askbookOpen = false;
+                    this.patch({});
+                  }}
+                />
+              )}
               {this.companionOpen && this.book && (
                 <AiCompanionSheet
                   key={`${this.book.id}:${this.chrome.chapterIndex}`}
@@ -579,6 +607,10 @@ export class ReaderScreen {
             onAiSummary: () => void this.generateAiSummary(),
             onAiCompanion: () => {
               this.companionOpen = !this.companionOpen;
+              this.patch({});
+            },
+            onAiAskbook: () => {
+              this.askbookOpen = !this.askbookOpen;
               this.patch({});
             },
             onRefresh: () => void this.refreshPublication(),
@@ -871,6 +903,7 @@ export class ReaderScreen {
               this.patch({
                 aiSummaryAvailable: capabilities.summary,
                 aiCompanionAvailable: capabilities.companion ?? capabilities.summary,
+                aiAskbookAvailable: capabilities.askbook ?? capabilities.companion ?? capabilities.summary,
               });
               if (capabilities.companion ?? capabilities.summary) void this.refreshGlossary();
             }
