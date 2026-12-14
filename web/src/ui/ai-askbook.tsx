@@ -244,14 +244,24 @@ function Thinking({ reasoning, streaming }: { reasoning: string; streaming: bool
  */
 function Markdown({ text }: { text: string }): JSX.Element {
   const blocks: Array<{
-    kind: 'p' | 'li';
+    kind: 'p' | 'li' | 'h';
+    depth: number;
     runs: Array<{ text: string; bold: boolean; code: boolean; italic: boolean }>;
   }> = [];
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trimEnd();
     if (!line.trim()) continue;
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      blocks.push({ kind: 'h', depth: heading[1]!.length, runs: inlineRuns(heading[2]!) });
+      continue;
+    }
     const bullet = /^\s*(?:[-*•]|\d+[.、)]）?)\s+/.exec(line);
-    blocks.push({ kind: bullet ? 'li' : 'p', runs: inlineRuns(bullet ? line.slice(bullet[0].length) : line) });
+    blocks.push({
+      kind: bullet ? 'li' : 'p',
+      depth: 0,
+      runs: inlineRuns(bullet ? line.slice(bullet[0].length) : line),
+    });
   }
   const items: JSX.Element[] = [];
   const list: JSX.Element[][] = [];
@@ -271,7 +281,15 @@ function Markdown({ text }: { text: string }): JSX.Element {
     if (block.kind === 'li') list.push(block.runs.map((run, i) => styled(run, index * 100 + i)));
     else {
       flush();
-      items.push(<p key={index}>{block.runs.map((run, i) => styled(run, index * 100 + i))}</p>);
+      if (block.kind === 'h') {
+        // Every level renders as one visual rank: answers use headings for
+        // structure, not for an outline, and a flat scale reads better in a card.
+        items.push(
+          <h4 key={index} className="ai-askbook-heading">
+            {block.runs.map((run, i) => styled(run, index * 100 + i))}
+          </h4>,
+        );
+      } else items.push(<p key={index}>{block.runs.map((run, i) => styled(run, index * 100 + i))}</p>);
     }
   });
   flush();
