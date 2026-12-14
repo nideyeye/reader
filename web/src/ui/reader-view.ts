@@ -2147,8 +2147,16 @@ export class ReaderView {
         !(head.textContent ?? '').trim() && !head.querySelector('img,svg,video,audio,iframe,canvas,table,form');
       if (startsBlock) {
         this.recordBreakUndo(block, 'break-before');
+        this.recordBreakUndo(block, 'margin-top');
         block.style.setProperty('break-before', 'column');
         block.style.setProperty('-webkit-column-break-before', 'always');
+        // The block's own top margin would drop its first line below the columns'
+        // top line, and a page-start line that sits lower than the neighbouring
+        // column's is what the next capture samples as "the topmost line" — the
+        // anchor would move a column ahead on every resize. The split path zeroes
+        // the tail's margin for the same reason; a block made to start a column is
+        // one half of a paragraph to the eye too.
+        block.style.setProperty('margin-top', '0');
         block.dataset['readerPageBreak'] = 'block';
         this.reflowBreak = block;
         this.padBreakColumn(block);
