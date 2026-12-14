@@ -616,6 +616,13 @@ export class ReaderView {
    * 行距 up-then-down return to the same words. `fresh` marks an anchor captured
    * for the pending restore; a stale one (left over after a page turn) is used
    * only if its line is still in the window.
+   *
+   * Paged mode also refreshes the anchor at every settled page start (see
+   * emitPosition): without a 行距 change there would be no anchor at all, and a
+   * viewport resize would fall to the fraction restore, whose rounding cannot
+   * keep a line in front and ratchets forward across repeated resizes. The
+   * refresh is what lets the resize path trust the anchor without the
+   * visibility gate — it is at most one rewrap old.
    */
   private reflowAnchor: { node: Node; offset: number } | null = null;
   private reflowAnchorFresh = false;
@@ -786,6 +793,10 @@ export class ReaderView {
       this.host.removeAttribute('data-animating');
       // A measurement taken mid-turn was skipped (see syncPageMask); take it now.
       this.syncPageMask();
+      // The turn's own emit skipped the anchor sample on purpose (the slide's
+      // transform was still moving every box); the geometry is final here, so
+      // this is where the new page's first line becomes the anchor.
+      this.refreshReflowAnchor();
     }, 240);
   }
 
@@ -1787,7 +1798,15 @@ export class ReaderView {
     return within;
   }
 
-  private restoreOffset(): void {
+  /**
+   * Puts the reader back where it was after the section's geometry changed.
+   *
+   * `resize` marks the viewport-change path (the ResizeObserver): there the anchor
+   * is at most one rewrap old and is trusted even when the rewrap pushed its box
+   * off the window, and a paged restore without an anchor fronts the column the
+   * preserved px offset points at instead of re-deriving a page from the fraction.
+   */
+  private restoreOffset(resize = false): void {
     const scroller = this.scroller;
     if (this.doc.layout === 'fixed') return;
     this.settleDrag();
@@ -1799,8 +1818,25 @@ export class ReaderView {
     // the restore — successive 行距 steps keep the same line until the reader turns
     // the page away from it (a stale anchor is used only while still on screen, so a
     // viewport change cannot yank a reader back to a page they had left).
+    //
+    // A viewport *resize* trusts the anchor without the visibility gate: the anchor
+    // is refreshed at every settled page start (see emitPosition), so at resize time
+    // it is at most one rewrap old and names the line the reader is looking at. The
+    // rewrap itself can push its box a few px off the window — the anchored column
+    // sits at the window's edge by construction — and killing it here hands the
+    // restore to the fraction fallback, whose f→page rounding can only land on
+    // spread boundaries: an anchored page that started at an odd column (a break
+    // fronted it there) rounds *up* to the next spread, and each restore re-saves
+    // the drifted fraction, so repeated resizes ratchet the reader forward.
+    //
+    // Not while a turn animation is running, though: the slide transforms every
+    // box, so both the anchor's box and any measurement the restore makes are
+    // shifted a full page — the trust would yank the reader to the page behind.
+    // During those 240ms the fallback below fronts the preserved column instead,
+    // and the animation's completion re-samples the anchor.
+    const trusted = resize && this.settings.mode === 'paged' && this.animationTimer === null;
     if (this.reflowAnchor) {
-      const usable = this.reflowAnchorFresh || this.anchorVisible(this.reflowAnchor);
+      const usable = this.reflowAnchorFresh || this.anchorVisible(this.reflowAnchor) || trusted;
       this.reflowAnchorFresh = false;
       if (usable) {
         const anchored = this.restoreReflowAnchor();
@@ -1816,6 +1852,17 @@ export class ReaderView {
       this.reflowAnchor = null;
     }
     if (this.settings.mode === 'paged') {
+      if (resize) {
+        // No anchor (an image-only page, or the observer's first tick): the browser
+        // preserved the px offset through the rewrap, so front the column that
+        // contains it. Floor, never round up — re-reading a few characters beats
+        // skipping them — and stay off the fraction math: it re-saves the drifted
+        // position it lands on, so its error compounds across resizes instead of
+        // starting from what is on screen each time.
+        this.scrollToColumnAt(scroller.scrollLeft);
+        this.syncPageMask();
+        return;
+      }
       // The fraction becomes a page *index* before it becomes an offset: the column
       // count may have changed since the fraction was measured, and `max * fraction`
       // is then almost never a column boundary (see scrollToColumnAt).
@@ -1923,7 +1970,14 @@ export class ReaderView {
   private lineStartOffset(node: Text, line: DOMRect): number {
     if (node.length === 0) return 0;
     const doc = this.host.ownerDocument;
-    const above = (index: number): boolean => {
+    // "Before the anchor line" in *reading* order, not just vertically: the node
+    // the page's first line belongs to may also carry the tail of the line before
+    // it (a paragraph continuing across a page or column boundary), and columns
+    // top-align — that tail sits at the *same* top as the anchor line, one column
+    // to the left. A vertical test alone would call those characters part of the
+    // anchor line and anchor the node's first character — the tail of the previous
+    // line — so the next restore pinned the line above the reader's own.
+    const before = (index: number): boolean => {
       const range = doc.createRange();
       try {
         range.setStart(node, index);
@@ -1933,14 +1987,14 @@ export class ReaderView {
       }
       const rect = rangeRect(range);
       if (!rect || (rect.width === 0 && rect.height === 0)) return false;
-      return rect.top < line.top - 1;
+      return rect.top < line.top - 1 || (rect.top <= line.top + 1 && rect.right <= line.left + 1);
     };
-    if (!above(0)) return 0;
+    if (!before(0)) return 0;
     let low = 0;
     let high = node.length;
     while (high - low > 1) {
       const mid = (low + high) >> 1;
-      if (above(mid)) low = mid;
+      if (before(mid)) low = mid;
       else high = mid;
     }
     return high;
@@ -1984,13 +2038,25 @@ export class ReaderView {
 
   /**
    * Whether the anchor's line is the first line of its column in the *current*
-   * layout. Lines of the same column overlap the anchor's horizontally (columns sit
-   * side by side, a neighbouring column's boxes do not); any line higher in that
-   * column means the page would open on an earlier sentence without a break.
+   * layout. Any line higher in the anchored character's column means the page
+   * would open on an earlier sentence without a break.
+   *
+   * Column membership, not horizontal overlap with the anchor's own box: the
+   * rewrap can push the anchored character just *outside* the window (its column
+   * slid left of the preserved offset), and an eight-pixel character box hanging
+   * off the window's edge overlaps nothing — the scan would then find no line
+   * above and skip the surgery, leaving the page to open on the column's natural
+   * first line, a line or two above the reader's own. A line belongs to the
+   * anchor's column when its middle sits between the same two column boundaries
+   * (measured in strip space, where the preserved offset and the client boxes
+   * agree); a neighbouring column's lines never do.
    */
   private anchorStartsColumn(rect: DOMRect, box: DOMRect): boolean {
     const flow = this.host.flow;
     const doc = flow.ownerDocument;
+    const scroller = this.scroller;
+    const pitch = this.columnPitch();
+    const column = Math.floor((scroller.scrollLeft + rect.left - box.left + 1) / pitch);
     for (const node of textNodes(flow)) {
       if (!node.data.trim()) continue;
       const range = doc.createRange();
@@ -1999,8 +2065,9 @@ export class ReaderView {
       for (const line of range.getClientRects()) {
         if (line.width === 0 && line.height === 0) continue;
         if (line.bottom < box.top || line.top > box.bottom) continue;
-        if (line.left < box.left - 1 || line.right > box.right + 1) continue;
-        if (line.top < rect.top - 2 && line.left < rect.right - 1 && line.right > rect.left + 1) return false;
+        const middle = scroller.scrollLeft + line.left - box.left + line.width / 2;
+        if (Math.floor((middle + 1) / pitch) !== column) continue;
+        if (line.top < rect.top - 2) return false;
       }
     }
     return true;
@@ -2214,8 +2281,32 @@ export class ReaderView {
     return true;
   }
 
+  /**
+   * Keeps the reflow anchor current in paged mode: at every settled page start the
+   * topmost line is captured as the anchor, so the next viewport change re-anchors
+   * on the line the reader is actually looking at — with or without a 行距 change
+   * having left one behind.
+   *
+   * Skipped when the current anchor is still on screen (refreshing then would
+   * re-sample the same line), off a column boundary (a page mid-glide), and while
+   * a turn animation is running: the slide moves every box with a transform, so a
+   * sample taken then names a line from the wrong page — the anchor the next
+   * resize would trust. The animation's own completion re-samples instead.
+   */
+  private refreshReflowAnchor(): void {
+    if (this.settings.mode !== 'paged' || this.doc.layout === 'fixed') return;
+    if (this.animationTimer !== null) return;
+    const pitch = this.columnPitch();
+    const offset = this.scroller.scrollLeft;
+    const settled = Math.abs(offset - Math.round(offset / pitch) * pitch) <= 1;
+    if (!settled) return;
+    if (this.reflowAnchor && this.anchorVisible(this.reflowAnchor)) return;
+    this.captureReflowAnchor();
+  }
+
   private emitPosition(): void {
     this.scheduleFocus();
+    this.refreshReflowAnchor();
     const position = this.position();
     // Scroll events fire per frame; only report when the position meaningfully
     // moved, so a lazy reader does not generate a sync write every frame.
@@ -2240,7 +2331,10 @@ export class ReaderView {
     this.resizeObserver = new ResizeObserver(() => {
       // A rotation changes the viewport, and the page's line grid with it: the trim is
       // recomputed before the offset is restored for the same reason as everywhere else.
-      this.restoreOffset();
+      // `true` marks this as the viewport-change path: the reflow anchor is trusted
+      // without the visibility gate (it is at most one rewrap old — see
+      // emitPosition), and a paged restore without one fronts the preserved column.
+      this.restoreOffset(true);
       this.repaintMarks();
       this.emitPosition();
     });

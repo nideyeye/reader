@@ -1120,6 +1120,98 @@ describe('ReaderView reflow anchor', () => {
     // Fraction 0 of 3 columns is still page one: unchanged, no crash.
     expect(flow.scrollLeft).toBe(0);
   });
+
+  it('trusts the anchor on a viewport change even when the rewrap pushed it off the window', async () => {
+    const { view, frames } = viewWithClock(paragraphDoc());
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    Object.defineProperty(flow, 'clientWidth', { value: 2000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 4000, configurable: true });
+    plantElementBoxes(flow, 1000, 2000);
+    const node = flow.querySelector('p')!.firstChild as Text;
+    // The reader sits on page two; the anchor names the line they were reading, but
+    // the re-wrap pushed its box below the window — the visibility gate would drop
+    // it and hand the restore to the fraction fallback.
+    flow.scrollLeft = 1000;
+    plantLineGrid(node, [{ top: 900, left: 1010, from: 0, to: 23 }]);
+    const mutable = view as unknown as {
+      reflowAnchor: { node: Node; offset: number } | null;
+      reflowAnchorExact: boolean;
+    };
+    mutable.reflowAnchor = { node, offset: 0 };
+    mutable.reflowAnchorExact = true;
+
+    (view as unknown as { restoreOffset(resize: boolean): void }).restoreOffset(true);
+    // The anchor shaped the restore (the reader fronts the column the anchored
+    // words moved into) and it survived — it is at most one rewrap old, so the
+    // gate that protects against page-away staleness does not apply here.
+    expect(flow.scrollLeft).toBe(2000);
+    expect(mutable.reflowAnchor?.node).toBe(node);
+  });
+
+  it('fronts the preserved column on a resize when there is no anchor, without the fraction ratchet', async () => {
+    const { view, frames } = viewWithClock(paragraphDoc());
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    // Spread mode: a page strides 1000 px, a column pitches 500.
+    Object.defineProperty(flow, 'clientWidth', { value: 1000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 3000, configurable: true });
+    plantElementBoxes(flow, 0, 1000);
+    // The reader is mid-column at 640 px (the browser preserves the offset through
+    // the rewrap); the saved fraction would round to a *stride* boundary at 1000.
+    flow.scrollLeft = 640;
+    const mutable = view as unknown as { sectionOffset: number; reflowAnchor: unknown };
+    mutable.sectionOffset = 0.5;
+    mutable.reflowAnchor = null;
+
+    (view as unknown as { restoreOffset(resize: boolean): void }).restoreOffset(true);
+    // The column containing 640 px starts at 500: the text at the window's edge is
+    // the reader's own, and the restore starts from what is on screen instead of
+    // compounding the fraction's rounding error.
+    expect(flow.scrollLeft).toBe(500);
+    // Idempotent: another resize does not walk the position further.
+    (view as unknown as { restoreOffset(resize: boolean): void }).restoreOffset(true);
+    expect(flow.scrollLeft).toBe(500);
+  });
+
+  it('captures an anchor at every settled page start, so a resize has one without 行距', async () => {
+    const { view, frames } = viewWithClock(paragraphDoc());
+    await view.open(0, 0);
+    frames.splice(0).forEach((callback) => callback(0));
+    view.applySettings({ mode: 'paged' });
+    frames.splice(0).forEach((callback) => callback(0));
+    const flow = view.elementHost.flow;
+    Object.defineProperty(flow, 'clientWidth', { value: 2000, configurable: true });
+    Object.defineProperty(flow, 'scrollWidth', { value: 4000, configurable: true });
+    plantElementBoxes(flow, 1000, 2000);
+    const node = flow.querySelector('p')!.firstChild as Text;
+    plantLineGrid(node, [{ top: 10, left: 10, from: 0, to: 23 }]);
+    const mutable = view as unknown as { reflowAnchor: { node: Node } | null };
+
+    const anchorOf = () => (view as unknown as { reflowAnchor: { node: Node } | null }).reflowAnchor;
+
+    // Settled on a column boundary: the topmost line becomes the anchor.
+    (view as unknown as { emitPosition(): void }).emitPosition();
+    expect(anchorOf()?.node).toBe(node);
+
+    // Mid-column (a page mid-glide): no sample — the line it would name belongs
+    // to a page the turn is leaving.
+    mutable.reflowAnchor = null;
+    flow.scrollLeft = 1500;
+    (view as unknown as { emitPosition(): void }).emitPosition();
+    expect(anchorOf()).toBeNull();
+
+    // Settled again: anchored afresh.
+    flow.scrollLeft = 2000;
+    (view as unknown as { emitPosition(): void }).emitPosition();
+    expect(anchorOf()?.node).toBe(node);
+  });
 });
 
 /**
