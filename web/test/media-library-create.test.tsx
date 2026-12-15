@@ -5,6 +5,7 @@ import { act } from 'react';
 
 import { MediaLibraryCreate } from '../src/features/media/components/library-create.tsx';
 import type { MediaApi } from '../src/features/media/api/media-api.ts';
+import { defaultLiveSourceUrl } from '../src/features/media/components/live-source-editor.tsx';
 
 const root = document.createElement('div');
 document.body.append(root);
@@ -178,4 +179,138 @@ it('drops OpenList-only fields when switching back to a local library', async ()
   await submit();
   expect(request.mock.calls[0]![2].storage).toBe('local');
   expect(request.mock.calls[0]![2]).not.toHaveProperty('openlist');
+});
+
+it('选择直播内容类型时接入方式变为 URL 地址并创建直播源', async () => {
+  const liveSource = {
+    id: 'src1',
+    name: '国内直播',
+    url: 'https://example.com/cn_all.m3u8',
+    access: 'restricted',
+    channelCount: 473,
+    lastRefreshAt: 1,
+    lastRefreshOk: true,
+    lastRefreshError: null,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  const liveSourceCreate = vi.fn().mockResolvedValue(liveSource);
+  const request = vi.fn();
+  const onLiveCreated = vi.fn();
+  await act(async () =>
+    render(
+      <MediaLibraryCreate
+        api={{ request, liveSourceCreate } as unknown as MediaApi}
+        channel="video"
+        disabled={false}
+        onCreated={() => {}}
+        onJobs={async () => {}}
+        onLiveCreated={onLiveCreated}
+      />,
+      root,
+    ),
+  );
+  const changeKind = (value: string) =>
+    act(async () => {
+      const kind = root.querySelector<HTMLSelectElement>('select[aria-label="内容类型"]')!;
+      kind.value = value;
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await changeKind('live');
+  const storage = root.querySelector<HTMLSelectElement>('select[aria-label="接入方式"]')!;
+  expect([...storage.options].map((option) => option.textContent)).toEqual(['URL 地址']);
+  expect(root.querySelector('[name=root]')).toBeNull();
+  const url = root.querySelector<HTMLInputElement>('input[name=url]')!;
+  expect(url.value).toBe(defaultLiveSourceUrl);
+  await changeKind('video');
+  expect(
+    [...root.querySelectorAll<HTMLOptionElement>('select[aria-label="接入方式"] option')].map((o) => o.textContent),
+  ).toEqual(['服务器目录', 'OpenList']);
+  expect(root.querySelector('input[name=root]')).not.toBeNull();
+  expect(root.querySelector('input[name=url]')).toBeNull();
+  await changeKind('live');
+  await act(async () => {
+    root.querySelector<HTMLInputElement>('[name=name]')!.value = '国内直播';
+    const input = root.querySelector<HTMLInputElement>('input[name=url]')!;
+    input.value = 'https://example.com/cn_all.m3u8';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(() => expect(liveSourceCreate).toHaveBeenCalled());
+  expect(liveSourceCreate).toHaveBeenCalledWith({
+    name: '国内直播',
+    url: 'https://example.com/cn_all.m3u8',
+    access: 'restricted',
+  });
+  expect(request).not.toHaveBeenCalled();
+  expect(onLiveCreated).toHaveBeenCalledWith(liveSource);
+  const status = root.querySelector('[role=status]')?.textContent ?? '';
+  expect(status).toContain('国内直播');
+  expect(status).toContain('473 个频道');
+});
+
+it('直播订阅地址必须是 http(s)，校验失败不调用创建', async () => {
+  const liveSourceCreate = vi.fn();
+  await act(async () =>
+    render(
+      <MediaLibraryCreate
+        api={{ request: vi.fn(), liveSourceCreate } as unknown as MediaApi}
+        channel="video"
+        disabled={false}
+        onCreated={() => {}}
+        onJobs={async () => {}}
+      />,
+      root,
+    ),
+  );
+  await act(async () => {
+    const kind = root.querySelector<HTMLSelectElement>('select[aria-label="内容类型"]')!;
+    kind.value = 'live';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => {
+    root.querySelector<HTMLInputElement>('[name=name]')!.value = '坏地址';
+    const input = root.querySelector<HTMLInputElement>('input[name=url]')!;
+    input.value = 'ftp://example.com/cn_all.m3u8';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(() => expect(root.querySelector('[role=alert]')).not.toBeNull());
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('http');
+  expect(liveSourceCreate).not.toHaveBeenCalled();
+});
+
+it('直播源首次刷新失败仍提示已创建并给出失败原因', async () => {
+  const liveSourceCreate = vi.fn().mockResolvedValue({
+    id: 'src2',
+    name: '国内直播',
+    url: 'https://example.com/cn_all.m3u8',
+    access: 'all',
+    channelCount: 0,
+    lastRefreshAt: 1,
+    lastRefreshOk: false,
+    lastRefreshError: 'upstream responded 403',
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  await act(async () =>
+    render(
+      <MediaLibraryCreate
+        api={{ request: vi.fn(), liveSourceCreate } as unknown as MediaApi}
+        channel="live"
+        disabled={false}
+        onCreated={() => {}}
+        onJobs={async () => {}}
+      />,
+      root,
+    ),
+  );
+  await act(async () => {
+    root.querySelector<HTMLInputElement>('[name=name]')!.value = '国内直播';
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toContain('403'));
+  const status = root.querySelector('[role=status]')?.textContent ?? '';
+  expect(status).toContain('已创建');
+  expect(status).toContain('首次刷新失败');
 });

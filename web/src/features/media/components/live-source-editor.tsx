@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { LiveSource } from '../api/media-api.ts';
 
-/** best-fan/iptv-sources 的 raw 清单地址，新建时预填（国内可自行换镜像前缀）。 */
-export const defaultLiveSourceUrl = 'https://raw.githubusercontent.com/best-fan/iptv-sources/main/cn_all.m3u8';
+/** best-fan/iptv-sources 的国内清单地址（jsDelivr 镜像：阿里云服务器无法直连 raw.githubusercontent.com）。 */
+export const defaultLiveSourceUrl = 'https://cdn.jsdelivr.net/gh/best-fan/iptv-sources@main/cn_all.m3u8';
 
 /** 直播源编辑器：名称 + 订阅 URL。URL 必填且必须是 http(s)。 */
 export function LiveSourceEditor({

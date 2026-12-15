@@ -1,6 +1,7 @@
 import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import { useEffect, useRef, useState } from 'react';
-import type { Library, MediaApi, MediaChannel } from '../api/media-api.ts';
+import type { Library, LiveSource, MediaApi, MediaChannel } from '../api/media-api.ts';
+import { defaultLiveSourceUrl } from './live-source-editor.tsx';
 import { newId } from '../../../core/id.ts';
 import { MediaSelect } from './select.tsx';
 
@@ -11,6 +12,7 @@ export function MediaLibraryCreate({
   disabled,
   onCreated,
   onJobs,
+  onLiveCreated,
   onCancel,
   hideHeader = false,
 }: {
@@ -19,6 +21,7 @@ export function MediaLibraryCreate({
   disabled: boolean;
   onCreated: (library: Library) => void;
   onJobs: (id: string) => Promise<void>;
+  onLiveCreated?: (source: LiveSource) => void;
   onCancel?: () => void;
   hideHeader?: boolean;
 }) {
@@ -27,13 +30,14 @@ export function MediaLibraryCreate({
     [leaving, setLeaving] = useState(false);
   const [storage, setStorage] = useState<'local' | 'openlist'>('local');
   const [created, setCreated] = useState<Library | null>(null);
+  const [liveCreated, setLiveCreated] = useState<LiveSource | null>(null);
   const [scanStarted, setScanStarted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef<AbortController | null>(null);
   const close = () => {
     if (busy || disabled) return;
-    if (dirty && !created) {
+    if (dirty && !created && !liveCreated) {
       setLeaving(true);
       return;
     }
@@ -115,6 +119,26 @@ export function MediaLibraryCreate({
             </button>
           </div>
         </>
+      ) : liveCreated ? (
+        <>
+          <p role="status">
+            {liveCreated.lastRefreshOk === false
+              ? `直播源“${liveCreated.name}”已创建，但首次刷新失败：${liveCreated.lastRefreshError ?? '未知原因'}。可在直播源管理里点「立即刷新」重试。`
+              : `直播源“${liveCreated.name}”已创建，已刷新 ${liveCreated.channelCount} 个频道。`}
+          </p>
+          <div className="media-toolbar">
+            <button
+              disabled={busy || disabled}
+              onClick={() => {
+                setLiveCreated(null);
+                setDirty(false);
+                setError('');
+              }}
+            >
+              继续新建
+            </button>
+          </div>
+        </>
       ) : (
         <form
           className="media-form"
@@ -122,9 +146,25 @@ export function MediaLibraryCreate({
           onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
+            const name = String(data.get('name') || '').trim();
+            if (kind === 'live') {
+              void run(async (signal) => {
+                const url = String(data.get('url') || '').trim();
+                if (!/^https?:\/\//i.test(url)) throw new Error('订阅地址需以 http:// 或 https:// 开头');
+                const source = await api.liveSourceCreate({
+                  name,
+                  url,
+                  access: data.get('access') === 'all' ? 'all' : 'restricted',
+                });
+                if (signal.aborted) return;
+                setLiveCreated(source);
+                onLiveCreated?.(source);
+              });
+              return;
+            }
             void run(async (signal) => {
               const input = {
-                name: String(data.get('name') || '').trim(),
+                name,
                 root: String(data.get('root') || '').trim(),
                 kind,
                 access: data.get('access'),
@@ -160,7 +200,7 @@ export function MediaLibraryCreate({
               名称
               <input
                 name="name"
-                placeholder={`例如：${channel === 'video' ? '家庭影院' : channel === 'music' ? '音乐收藏' : '有声书收藏'}`}
+                placeholder={`例如：${kind === 'video' ? '家庭影院' : kind === 'music' ? '音乐收藏' : kind === 'audiobook' ? '有声书收藏' : '国内直播源'}`}
                 required
                 maxLength={200}
               />
@@ -187,71 +227,99 @@ export function MediaLibraryCreate({
                 接入方式
                 <MediaSelect
                   aria-label="接入方式"
-                  value={storage}
+                  value={kind === 'live' ? 'url' : storage}
                   onChange={(event) => {
+                    if (kind === 'live') return;
                     setStorage(event.currentTarget.value as 'local' | 'openlist');
                     setDirty(true);
                   }}
                 >
-                  <option value="local">服务器目录</option>
-                  <option value="openlist">OpenList</option>
+                  {kind === 'live' ? (
+                    <option value="url">URL 地址</option>
+                  ) : (
+                    <>
+                      <option value="local">服务器目录</option>
+                      <option value="openlist">OpenList</option>
+                    </>
+                  )}
                 </MediaSelect>
               </label>
             </div>
-            {storage === 'openlist' && (
+            {kind === 'live' ? (
               <>
                 <label>
-                  OpenList 服务地址
+                  订阅地址
                   <input
-                    name="baseUrl"
+                    name="url"
                     type="url"
-                    placeholder="https://openlist.example.com"
+                    defaultValue={defaultLiveSourceUrl}
                     required
                     autoComplete="url"
                     spellCheck={false}
                   />
                 </label>
-                <div className="media-library-fields">
-                  <label>
-                    访问令牌
-                    <input
-                      name="token"
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="可选，允许访客访问时可留空"
-                      spellCheck={false}
-                    />
-                  </label>
-                  <label>
-                    目录密码
-                    <input
-                      name="password"
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="可选，仅密码保护目录需要"
-                    />
-                  </label>
-                </div>
+                <p className="media-manager-note">
+                  填写 m3u / m3u8 订阅地址（http 或 https）。创建后立即刷新频道列表，播放经服务器代理转发。
+                </p>
+              </>
+            ) : (
+              <>
+                {storage === 'openlist' && (
+                  <>
+                    <label>
+                      OpenList 服务地址
+                      <input
+                        name="baseUrl"
+                        type="url"
+                        placeholder="https://openlist.example.com"
+                        required
+                        autoComplete="url"
+                        spellCheck={false}
+                      />
+                    </label>
+                    <div className="media-library-fields">
+                      <label>
+                        访问令牌
+                        <input
+                          name="token"
+                          type="password"
+                          autoComplete="new-password"
+                          placeholder="可选，允许访客访问时可留空"
+                          spellCheck={false}
+                        />
+                      </label>
+                      <label>
+                        目录密码
+                        <input
+                          name="password"
+                          type="password"
+                          autoComplete="new-password"
+                          placeholder="可选，仅密码保护目录需要"
+                        />
+                      </label>
+                    </div>
+                  </>
+                )}
+                <label>
+                  {storage === 'openlist' ? '远端目录' : '服务器目录'}
+                  <input
+                    key={storage}
+                    name="root"
+                    placeholder={
+                      storage === 'openlist'
+                        ? '/影视'
+                        : `/media/${kind === 'video' ? 'videos' : kind === 'music' ? 'music' : 'audiobooks'}`
+                    }
+                    required
+                  />
+                </label>
+                <p className="media-manager-note">
+                  {storage === 'openlist'
+                    ? '填写 OpenList 中的绝对目录路径。服务端读取目录并代理播放；可读取同目录的 NFO、封面、歌词和字幕，暂不读取远程文件的内嵌标签与章节。'
+                    : '填写服务端可访问的目录，包括已挂载的 NAS。扫描只读取文件，优先读取 NFO、标签和同目录图片。在线匹配可在扫描与刮削页面发起。'}
+                </p>
               </>
             )}
-            <label>
-              {storage === 'openlist' ? '远端目录' : '服务器目录'}
-              <input
-                key={storage}
-                name="root"
-                placeholder={
-                  storage === 'openlist'
-                    ? '/影视'
-                    : `/media/${kind === 'video' ? 'videos' : kind === 'music' ? 'music' : 'audiobooks'}`
-                }
-                required
-              />
-            </label>
-            <p className="media-manager-note">
-              {storage === 'openlist'
-                ? '填写 OpenList 中的绝对目录路径。服务端读取目录并代理播放；可读取同目录的 NFO、封面、歌词和字幕，暂不读取远程文件的内嵌标签与章节。'
-                : '填写服务端可访问的目录，包括已挂载的 NAS。扫描只读取文件，优先读取 NFO、标签和同目录图片。在线匹配可在扫描与刮削页面发起。'}
-            </p>
             <label>
               访问范围
               <MediaSelect name="access" aria-label="访问范围">
@@ -262,7 +330,9 @@ export function MediaLibraryCreate({
           </fieldset>
           {error && (
             <small>
-              保持表单内容不变重试会恢复同一次创建。若已刷新页面或修改配置，请先核对媒体库列表，避免重复创建。
+              {kind === 'live'
+                ? '若提示失败，请先核对直播源列表，避免重复创建。'
+                : '保持表单内容不变重试会恢复同一次创建。若已刷新页面或修改配置，请先核对媒体库列表，避免重复创建。'}
             </small>
           )}
           <div className="media-form-footer">
@@ -272,7 +342,7 @@ export function MediaLibraryCreate({
               </button>
             )}
             <button className="media-primary" type="submit" disabled={busy || disabled}>
-              {busy ? '正在创建…' : '创建并扫描'}
+              {busy ? '正在创建…' : kind === 'live' ? '创建并刷新' : '创建并扫描'}
             </button>
           </div>
         </form>

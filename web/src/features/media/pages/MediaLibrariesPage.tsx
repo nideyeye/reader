@@ -12,7 +12,6 @@ import { MediaLibraryList } from '../components/library-list.tsx';
 import { MediaLibraryCreate } from '../components/library-create.tsx';
 import { MediaScanSettings } from '../components/scan-settings.tsx';
 import { LiveManager } from '../components/live-manager.tsx';
-import { LiveSourceEditor } from '../components/live-source-editor.tsx';
 import type { Library, LiveSource, MediaChannel, ScanJob } from '../api/media-api.ts';
 
 const channels: MediaChannel[] = ['video', 'music', 'audiobook', 'live'];
@@ -96,6 +95,7 @@ export function MediaLibrariesPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const query = useQuery(librariesQuery(runtime));
+  const liveQuery = useQuery(liveSourcesQuery(runtime));
   // The latest scan of every library, polled so a running scan's progress moves on its card.
   const jobs = useQuery({ ...jobsQuery(runtime), enabled: role === 'admin' });
   if (role !== 'admin')
@@ -108,6 +108,7 @@ export function MediaLibrariesPage() {
   // shows every media library, while the channel only controls the return path
   // and the default type when creating a new library.
   const libraries = query.data?.items ?? [];
+  const liveSources = liveQuery.data?.items ?? [];
   const tasks = (id: string) =>
     navigate(`/media/${channel}/settings/tasks?library=${encodeURIComponent(id)}`, {
       state: { returnTo: `/media/${channel}/settings/libraries` },
@@ -214,41 +215,28 @@ export function MediaLibrariesPage() {
               </button>
             </section>
           )}
+          {liveSources.length > 0 && (
+            <LiveManager
+              sources={liveSources}
+              busy={busyId !== null}
+              onCreate={() => navigate('/media/live/settings/libraries/new')}
+              onEdit={(source: LiveSource) =>
+                navigate(`/media/live/settings/libraries/${encodeURIComponent(source.id)}/edit`)
+              }
+              onPermissions={(source: LiveSource) =>
+                navigate(`/media/live/settings/libraries/${encodeURIComponent(source.id)}/permissions`)
+              }
+              onRefresh={(source) =>
+                void act(source.id, () => runtime.mediaApi.liveSourceRefresh(source.id), '刷新失败，请稍后重试。')
+              }
+              onRemove={(source) =>
+                void act(source.id, () => runtime.mediaApi.liveSourceRemove(source.id), '删除失败，请稍后重试。')
+              }
+            />
+          )}
         </div>
         <MediaScanSettings api={runtime.mediaApi} />
       </div>
-    </MediaPageFrame>
-  );
-}
-
-/** 新建直播源：预填 best-fan 订阅地址，保存后回列表。 */
-function LiveSourceCreatePage() {
-  const runtime = useRuntime();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const back = '/media/live/settings/libraries';
-  return (
-    <MediaPageFrame className="media-manager-workspace" title="新建直播源" backTo={back} backLabel="返回直播源管理">
-      <LiveSourceEditor
-        initial={null}
-        busy={saving}
-        error={error}
-        onSubmit={(input) => {
-          setSaving(true);
-          setError('');
-          runtime.mediaApi
-            .liveSourceCreate({ ...input, access: 'all' })
-            .then(() => {
-              void queryClient.invalidateQueries({ queryKey: ['media'] });
-              navigate(back);
-            })
-            .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '保存失败'))
-            .finally(() => setSaving(false));
-        }}
-        onCancel={() => navigate(back)}
-      />
     </MediaPageFrame>
   );
 }
@@ -266,24 +254,25 @@ export function MediaLibraryCreatePage() {
         <Callout tone="error">需要管理员权限。</Callout>
       </MediaPageFrame>
     );
-  const mediaChannel = channel;
-  if (channel === 'live') return <LiveSourceCreatePage />;
   return (
     <MediaPageFrame
       className="media-manager-workspace"
       title="新建媒体库"
       backTo={`/media/${channel}/settings/libraries`}
-      backLabel="返回媒体库管理"
+      backLabel={channel === 'live' ? '返回直播源管理' : '返回媒体库管理'}
     >
       <MediaLibraryCreate
         api={runtime.mediaApi}
-        channel={mediaChannel}
+        channel={channel}
         disabled={false}
         hideHeader
         onCreated={(library) => {
           queryClient.setQueryData(librariesQuery(runtime).queryKey, (value: { items: Library[] } | undefined) => ({
             items: [...(value?.items ?? []).filter((item) => item.id !== library.id), library],
           }));
+        }}
+        onLiveCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: ['media'] });
         }}
         onCancel={() => navigate(`/media/${channel}/settings/libraries`)}
         onJobs={async (id) => {
