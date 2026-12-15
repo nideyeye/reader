@@ -203,6 +203,24 @@ git push --force-with-lease origin local-patches
      当成会话失效，一秒钟踢人回登录页。
      设计与威胁分析见 `docs/two-step-verification.md`。
 
+8. `feat(media): live tv channel`（直播频道，2026-12-15 上线 `reader-patched:20261215-4`）
+   影音区第四频道「直播」，配置与样式对齐媒体库管理，仅 web（Android 属上游自建）：
+   - 服务端：media.db 增量表 `live_sources/live_source_users/live_channels/live_sessions`；
+     容错 m3u 解析（坏行、畸形 `%`、纯文本清单）；直播源 CRUD / 访问权限 / 刷新 / 频道列表 /
+     票据播放；`/api/v1/media/streams/live/:session` 改写清单代理（按最终 URL 解析相对分片、
+     嵌套清单与 `EXT-X-KEY/MAP` URI 二次改写、HMAC 分片签名、Range/206 透传、10s 超时、错误统一
+     502 `LIVE_UPSTREAM_UNAVAILABLE`/`LIVE_UNSUPPORTED_SOURCE`）；`onSend` 流监控对直播分片生效
+     （撤权约 1 秒断流）。
+   - Web：侧栏第四频道 + 直播页（分组标签、频道磁贴，台标失败首字降级）+ 直播源管理页
+     （新建预填 best-fan `cn_all.m3u8`，编辑/权限/删除/立即刷新/状态卡）。播放引擎能力三级降级：
+     MSE→hls.js（独立按需 chunk）、原生 HLS→`video.src`、都没有→错误卡（浏览/管理零 MSE 依赖）；
+     自动播放被拒→静音重试→「点击播放」浮层；起播 10s 超时错误卡；hls.js 网络/媒质错误各限重试 2 次。
+   - 实测：best-fan `cn_all.m3u8` 473 频道、刷新 713ms；抽测 10 频道 5 通/2 跳转/3 超时，仅 1 个给
+     CORS 头、462/473 为 http——故播放主路径是服务端代理而非浏览器直连。
+   - 测试：服务端直播 35 项、Web 直播相关 39 项；全量相对基线无新增失败（预存环境失败未修）。
+   - 设计与计划：`docs/superpowers/specs/2026-12-15-live-tv-channel-design.md`、
+     `docs/superpowers/plans/2026-12-15-live-tv-channel.md`。
+
 ## 构建与部署（aliyun）
 
 镜像在本地构建（amd64），流式传输到服务器 `docker load`：
