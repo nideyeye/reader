@@ -102,8 +102,7 @@ export function MediaPermissions({
     setError('');
     try {
       if (saveAccess) await saveAccess(access, selected, controller.signal);
-      else
-        await api.request(`libraries/${library.id}/access`, 'PUT', { access, userIds: selected }, controller.signal);
+      else await api.request(`libraries/${library.id}/access`, 'PUT', { access, userIds: selected }, controller.signal);
       if (!controller.signal.aborted) onSaved(access);
     } catch (error) {
       if (!controller.signal.aborted)

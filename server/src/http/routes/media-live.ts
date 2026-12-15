@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { rewriteManifest, signSegmentUrl, verifySegment } from '../../media/live/hls.ts';
 import type { LiveSources } from '../../media/live/sources.ts';
@@ -5,14 +6,32 @@ import type { LivePlayback } from '../../media/live/playback.ts';
 import { AppError } from '../../lib/errors.ts';
 
 const UPSTREAM_TIMEOUT_MS = 10_000;
+const M3U8_CONTENT = /^application\/(vnd\.apple\.|x-)?mpegurl/i;
 
-async function fetchUpstream(url: string): Promise<Response> {
+/** Opens a timed upstream request. The timer is cleared by the caller once the body is consumed (or abandoned). */
+function startUpstream(url: string, headers?: Record<string, string>) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const clear = () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+  };
+  return {
+    controller,
+    clear,
+    fetch: fetch(url, { signal: controller.signal, redirect: 'follow', ...(headers ? { headers } : {}) }),
+  };
+}
+
+async function fetchUpstreamHeaders(url: string, headers?: Record<string, string>): Promise<Response> {
+  const request = startUpstream(url, headers);
   try {
-    return await fetch(url, { signal: controller.signal, redirect: 'follow' });
-  } finally {
-    clearTimeout(timer);
+    const response = await request.fetch;
+    request.clear();
+    return response;
+  } catch (error) {
+    request.clear();
+    throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源暂时不可用');
   }
 }
 
@@ -58,7 +77,17 @@ export function registerLiveRoutes(
   });
   app.patch<{ Params: { id: string }; Body: { name?: string; url?: string } }>(
     '/api/v1/media/live/sources/:id',
-    { logLevel: 'silent', preHandler: adminOnly },
+    {
+      logLevel: 'silent',
+      preHandler: adminOnly,
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { name: { type: 'string', maxLength: 200 }, url: { type: 'string', maxLength: 4000 } },
+        },
+      },
+    },
     async (request) => sources.update(currentUser(request), request.params.id!, request.body ?? {}),
   );
   app.delete<{ Params: { id: string } }>(
@@ -76,9 +105,24 @@ export function registerLiveRoutes(
   );
   app.put<{ Params: { id: string }; Body: { access: 'all' | 'restricted'; userIds?: string[] } }>(
     '/api/v1/media/live/sources/:id/access',
-    { logLevel: 'silent', preHandler: adminOnly },
+    {
+      logLevel: 'silent',
+      preHandler: adminOnly,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['access'],
+          properties: {
+            access: { type: 'string', enum: ['all', 'restricted'] },
+            userIds: { type: 'array', items: { type: 'string' }, maxItems: 100_000 },
+          },
+        },
+      },
+    },
     async (request) => {
-      sources.setAccess(currentUser(request), request.params.id!, request.body.access, request.body.userIds ?? []);
+      sources.setAccess(currentUser(request), request.params.id!, request.body.access, [
+        ...new Set(request.body.userIds ?? []),
+      ]);
       return { ok: true };
     },
   );
@@ -86,8 +130,13 @@ export function registerLiveRoutes(
     '/api/v1/media/live/sources/:id/refresh',
     { logLevel: 'silent', preHandler: adminOnly },
     async (request, reply) => {
-      const { channelCount } = await sources.refresh(currentUser(request), request.params.id!);
-      return reply.status(202).send({ state: 'refreshed', channelCount });
+      try {
+        const { channelCount } = await sources.refresh(currentUser(request), request.params.id!);
+        return reply.status(202).send({ state: 'refreshed', channelCount });
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源刷新失败');
+      }
     },
   );
   app.get<{ Querystring: { sourceId?: string; group?: string } }>(
@@ -97,7 +146,10 @@ export function registerLiveRoutes(
   );
   app.post<{ Body: { channelId: string } }>(
     '/api/v1/media/live/play',
-    { preHandler: auth, schema: { body: { type: 'object', required: ['channelId'], properties: { channelId: { type: 'string' } } } } },
+    {
+      preHandler: auth,
+      schema: { body: { type: 'object', required: ['channelId'], properties: { channelId: { type: 'string' } } } },
+    },
     async (request) => playback.create(currentUser(request), request.body.channelId),
   );
 
@@ -113,43 +165,46 @@ export function registerLiveRoutes(
     },
   };
 
-  // Live edge of the shared stream surveillance hook: the manifest itself is a
-  // plain string (no Readable), so validation happens here and inside onSend
-  // for segment streams (1s re-validation still applies to segs).
   app.get<{ Params: { session: string }; Querystring: { ticket: string } }>(
     '/api/v1/media/streams/live/:session',
-    {
-      logLevel: 'silent',
-      schema: ticketSchema,
-    },
+    { logLevel: 'silent', schema: ticketSchema },
     async (request, reply) => {
       const { channel } = playback.authorizeStream(request.params.session!, request.query.ticket!);
-      let upstream: Response;
+      const upstream = startUpstream(channel.url);
+      let text: string;
+      let contentType: string;
+      let finalUrl: string;
+      let ok: boolean;
       try {
-        upstream = await fetchUpstream(channel.url);
+        const response = await upstream.fetch;
+        ok = response.ok;
+        contentType = response.headers.get('content-type') ?? '';
+        finalUrl = response.url || channel.url;
+        text = (await response.text()).replace(/^\uFEFF/, '');
       } catch {
         throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源暂时不可用');
+      } finally {
+        upstream.clear();
       }
-      const type = upstream.headers.get('content-type') ?? '';
-      const text = await upstream.text();
-      if (!/^application\/(vnd\.apple\.|x-)?mpegurl/i.test(type) && !text.trimStart().startsWith('#EXTM3U'))
+      if (!ok) throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源暂时不可用');
+      if (!M3U8_CONTENT.test(contentType) && !text.trimStart().startsWith('#EXTM3U'))
         throw new AppError(502, 'LIVE_UNSUPPORTED_SOURCE', '直播源不是可用的 HLS 流');
       reply.header('cache-control', 'private, no-store').header('referrer-policy', 'no-referrer');
-      return reply.type('application/vnd.apple.mpegurl').send(
-        rewriteManifest(text, channel.url, (uri) => signSegmentUrl(request.query.ticket!, request.params.session!, uri)),
-      );
+      const ticket = request.query.ticket!;
+      const session = request.params.session!;
+      return reply
+        .type('application/vnd.apple.mpegurl')
+        .send(rewriteManifest(text, finalUrl, (uri) => signSegmentUrl(ticket, session, uri)));
     },
   );
 
   app.get<{ Params: { session: string }; Querystring: { ticket: string; u: string; s: string } }>(
     '/api/v1/media/streams/live/:session/seg',
-    {
-      logLevel: 'silent',
-      schema: ticketSchema,
-    },
+    { logLevel: 'silent', schema: ticketSchema },
     async (request, reply) => {
       const ticket = request.query.ticket!;
-      playback.authorizeStream(request.params.session!, ticket);
+      const session = request.params.session!;
+      playback.authorizeStream(session, ticket);
       let upstreamUrl: string;
       try {
         upstreamUrl = new URL(Buffer.from(request.query.u!, 'base64url').toString()).toString();
@@ -158,20 +213,50 @@ export function registerLiveRoutes(
       }
       if (!verifySegment(ticket, upstreamUrl, request.query.s!))
         throw new AppError(403, 'LIVE_SEGMENT_FORBIDDEN', '无效的分片地址');
+      const range = request.headers.range;
+      const upstreamRequest = startUpstream(upstreamUrl, range ? { range } : undefined);
       let upstream: Response;
       try {
-        upstream = await fetchUpstream(upstreamUrl);
+        upstream = await upstreamRequest.fetch;
       } catch {
+        upstreamRequest.clear();
         throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源暂时不可用');
       }
+      // Headers arrived: the streaming body may take as long as it likes (live segments are long-lived).
+      upstreamRequest.clear();
+      if (!upstream.ok && upstream.status !== 206) {
+        upstream.body?.cancel().catch(() => {});
+        throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源暂时不可用');
+      }
+      const type = upstream.headers.get('content-type') ?? '';
       reply.header('cache-control', 'private, no-store').header('referrer-policy', 'no-referrer');
+      // Nested playlists (master → variant, pre-roll ads) need the same rewrite with their own final URL as base.
+      if (M3U8_CONTENT.test(type)) {
+        let text: string;
+        const nestedTimer = setTimeout(() => upstreamRequest.controller.abort(), UPSTREAM_TIMEOUT_MS);
+        try {
+          text = (await upstream.text()).replace(/^\uFEFF/, '');
+        } catch {
+          throw new AppError(502, 'LIVE_UPSTREAM_UNAVAILABLE', '直播源暂时不可用');
+        } finally {
+          clearTimeout(nestedTimer);
+        }
+        const base = upstream.url || upstreamUrl;
+        return reply
+          .type('application/vnd.apple.mpegurl')
+          .send(rewriteManifest(text, base, (uri) => signSegmentUrl(ticket, session, uri)));
+      }
       reply.status(upstream.status);
-      const type = upstream.headers.get('content-type');
-      if (type) reply.type(type);
+      for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const value = upstream.headers.get(name);
+        if (value) reply.header(name, value);
+      }
       const body = upstream.body;
       if (!body) return reply.send(await upstream.arrayBuffer());
-      reply.raw.once('close', () => body.cancel().catch(() => {}));
-      return reply.send(body);
+      // Node stream (not web ReadableStream) so the media onSend hook can track and re-validate it.
+      const nodeStream = Readable.fromWeb(body as import('node:stream/web').ReadableStream);
+      reply.raw.once('close', () => nodeStream.destroy());
+      return reply.send(nodeStream);
     },
   );
 }

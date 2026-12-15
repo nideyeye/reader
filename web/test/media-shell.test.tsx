@@ -72,9 +72,9 @@ describe('shell navigation', () => {
         '/media/queue',
       ].map(navMode),
     ).toEqual(Array(6).fill('push'));
-    expect(['/book/abc', '/media/video/player', '/media/music/player/lyrics', '/media/live/player'].map(navMode)).toEqual(
-      Array(4).fill('hidden'),
-    );
+    expect(
+      ['/book/abc', '/media/video/player', '/media/music/player/lyrics', '/media/live/player'].map(navMode),
+    ).toEqual(Array(4).fill('hidden'));
   });
 
   it('puts the navigation after the page, marks 影音 and the channel current, and themes the page', () => {

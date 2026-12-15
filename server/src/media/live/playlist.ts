@@ -11,6 +11,15 @@ export interface LiveChannelDraft {
 const ATTRS = /([\w-]+)="([^"]*)"/g;
 const HTTP = /^https?:\/\//i;
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    // Malformed % escapes appear in real playlists; keep the raw segment instead of failing the refresh.
+    return value;
+  }
+}
+
 /**
  * Tolerant M3U/plain-text playlist reader for community IPTV lists: stray
  * `##` lines, attribute-less EXTINF and "name,url" lines are all part of the
@@ -35,15 +44,17 @@ export function parsePlaylist(text: string): LiveChannelDraft[] {
       const url = comma >= 0 ? line.slice(comma + 1).trim() : line;
       if (!HTTP.test(url)) continue;
       push({ name: comma >= 0 ? line.slice(0, comma).trim() : url, group: '其他', logo: null, responseMs: null, url });
+      pending = null;
       continue;
     }
     push({
-      name: pending?.name || decodeURIComponent(line.slice(line.lastIndexOf('/') + 1).split('?')[0] ?? '') || line,
+      name: pending?.name || safeDecode(line.slice(line.lastIndexOf('/') + 1).split('?')[0] ?? '') || line,
       group: pending?.group || '其他',
       logo: pending?.logo ?? null,
       responseMs: pending?.responseMs ?? null,
       url: line,
     });
+    pending = null;
   }
   return drafts;
 

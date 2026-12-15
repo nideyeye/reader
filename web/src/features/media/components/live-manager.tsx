@@ -5,7 +5,7 @@ import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import type { LiveSource } from '../api/media-api.ts';
 
 const time = (value: number | null) =>
-  value ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }) : '尚未刷新';
+  value ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }) + ' 刷新' : '尚未刷新';
 
 /** 直播源管理：卡片样式与媒体库管理同款（manager.css），失败源给警示与「立即刷新」。 */
 export function LiveManager({
@@ -45,8 +45,7 @@ export function LiveManager({
             </span>
             <span className="media-library-copy">
               <strong>
-                <span className="media-library-name">{source.name}</span>{' '}
-                <em className="media-library-kind">直播源</em>
+                <span className="media-library-name">{source.name}</span> <em className="media-library-kind">直播源</em>
                 {source.access !== 'all' && (
                   <em className="media-library-kind" data-access="restricted">
                     指定用户
@@ -74,7 +73,7 @@ export function LiveManager({
                   {source.lastRefreshError ?? '刷新失败'}
                 </span>
               ) : (
-                <span className="media-library-missing">{time(source.lastRefreshAt)}刷新</span>
+                <span className="media-library-missing">{time(source.lastRefreshAt)}</span>
               )}
               <button type="button" disabled={busy} onClick={() => onRefresh(source)}>
                 <Icon name="refresh" size={14} />

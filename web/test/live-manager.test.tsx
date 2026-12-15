@@ -24,13 +24,30 @@ const healthy: LiveSource = {
   createdAt: 0,
   updatedAt: 0,
 };
-const broken: LiveSource = { ...healthy, id: 's2', name: '坏源', lastRefreshOk: false, lastRefreshError: 'upstream responded 403' };
+const broken: LiveSource = {
+  ...healthy,
+  id: 's2',
+  name: '坏源',
+  lastRefreshOk: false,
+  lastRefreshError: 'upstream responded 403',
+};
 
 describe('LiveManager', () => {
   it('空状态给出新建直播源入口', async () => {
     const onCreate = vi.fn();
     await act(async () =>
-      render(<LiveManager sources={[]} busy={false} onCreate={onCreate} onEdit={vi.fn()} onPermissions={vi.fn()} onRefresh={vi.fn()} onRemove={vi.fn()} />, root),
+      render(
+        <LiveManager
+          sources={[]}
+          busy={false}
+          onCreate={onCreate}
+          onEdit={vi.fn()}
+          onPermissions={vi.fn()}
+          onRefresh={vi.fn()}
+          onRemove={vi.fn()}
+        />,
+        root,
+      ),
     );
     expect(root.textContent).toContain('还没有直播源');
     await act(async () => button('新建直播源').click());
@@ -40,7 +57,18 @@ describe('LiveManager', () => {
   it('卡片显示频道数与最近刷新时间，⋯菜单可编辑', async () => {
     const onEdit = vi.fn();
     await act(async () =>
-      render(<LiveManager sources={[healthy]} busy={false} onCreate={vi.fn()} onEdit={onEdit} onPermissions={vi.fn()} onRefresh={vi.fn()} onRemove={vi.fn()} />, root),
+      render(
+        <LiveManager
+          sources={[healthy]}
+          busy={false}
+          onCreate={vi.fn()}
+          onEdit={onEdit}
+          onPermissions={vi.fn()}
+          onRefresh={vi.fn()}
+          onRemove={vi.fn()}
+        />,
+        root,
+      ),
     );
     expect(root.textContent).toContain('473 个频道');
     expect(root.textContent).toContain('1 个直播源');
@@ -52,7 +80,18 @@ describe('LiveManager', () => {
   it('失败源显示警示与立即刷新', async () => {
     const onRefresh = vi.fn();
     await act(async () =>
-      render(<LiveManager sources={[broken]} busy={false} onCreate={vi.fn()} onEdit={vi.fn()} onPermissions={vi.fn()} onRefresh={onRefresh} onRemove={vi.fn()} />, root),
+      render(
+        <LiveManager
+          sources={[broken]}
+          busy={false}
+          onCreate={vi.fn()}
+          onEdit={vi.fn()}
+          onPermissions={vi.fn()}
+          onRefresh={onRefresh}
+          onRemove={vi.fn()}
+        />,
+        root,
+      ),
     );
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('403');
     await act(async () => button('立即刷新').click());
@@ -62,7 +101,18 @@ describe('LiveManager', () => {
   it('删除需要确认', async () => {
     const onRemove = vi.fn();
     await act(async () =>
-      render(<LiveManager sources={[healthy]} busy={false} onCreate={vi.fn()} onEdit={vi.fn()} onPermissions={vi.fn()} onRefresh={vi.fn()} onRemove={onRemove} />, root),
+      render(
+        <LiveManager
+          sources={[healthy]}
+          busy={false}
+          onCreate={vi.fn()}
+          onEdit={vi.fn()}
+          onPermissions={vi.fn()}
+          onRefresh={vi.fn()}
+          onRemove={onRemove}
+        />,
+        root,
+      ),
     );
     await act(async () => root.querySelector<HTMLButtonElement>('[aria-label="直播源操作 主源"]')!.click());
     await act(async () => button('删除直播源').click());

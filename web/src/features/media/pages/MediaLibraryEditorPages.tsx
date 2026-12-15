@@ -1,6 +1,6 @@
 import { Callout } from '../../../ui/toolkit.tsx';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
@@ -42,7 +42,12 @@ function LiveSourceEditPage({ id }: { id: string }) {
   const [error, setError] = useState('');
   return (
     <AdminOnly title="编辑直播源">
-      <MediaPageFrame className="media-manager-workspace" title="编辑直播源" backTo={liveBack} backLabel="返回直播源管理">
+      <MediaPageFrame
+        className="media-manager-workspace"
+        title="编辑直播源"
+        backTo={liveBack}
+        backLabel="返回直播源管理"
+      >
         <QueryFeedback
           pending={query.isPending}
           error={query.error}
@@ -82,6 +87,23 @@ function LiveSourcePermissionsPage({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const query = useQuery(liveSourcesQuery(runtime));
   const source = query.data?.items.find((item) => item.id === id);
+  const loadAccess = useCallback(
+    (signal: AbortSignal) =>
+      runtime.mediaApi.request<{ access: 'all' | 'restricted'; userIds: string[] }>(
+        `live/sources/${encodeURIComponent(id)}/configuration`,
+        'GET',
+        undefined,
+        signal,
+      ),
+    [runtime, id],
+  );
+  const saveAccess = useCallback(
+    (access: 'all' | 'restricted', userIds: string[], signal: AbortSignal) =>
+      runtime.mediaApi
+        .request(`live/sources/${encodeURIComponent(id)}/access`, 'PUT', { access, userIds }, signal)
+        .then(() => undefined),
+    [runtime, id],
+  );
   return (
     <AdminOnly title="访问权限">
       <MediaPageFrame
@@ -102,17 +124,8 @@ function LiveSourcePermissionsPage({ id }: { id: string }) {
           <MediaPermissions
             api={runtime.mediaApi}
             library={source as unknown as Library}
-            loadAccess={(signal) =>
-              runtime.mediaApi.request(`live/sources/${encodeURIComponent(id)}/configuration`, 'GET', undefined, signal)
-            }
-            saveAccess={(access, userIds, signal) =>
-              runtime.mediaApi.request(
-                `live/sources/${encodeURIComponent(id)}/access`,
-                'PUT',
-                { access, userIds },
-                signal,
-              )
-            }
+            loadAccess={loadAccess}
+            saveAccess={saveAccess}
             onSaved={(access) => {
               queryClient.setQueryData(liveSourcesQuery(runtime).queryKey, (value) =>
                 value
@@ -130,12 +143,17 @@ function LiveSourcePermissionsPage({ id }: { id: string }) {
   );
 }
 
+/** Route shell: picks the page before any stateful hooks, so live↔video navigation never changes hook count. */
 export function MediaLibraryEditPage() {
+  const { channel: routeChannel = '', libraryId = '' } = useParams();
+  return routeChannel === 'live' ? <LiveSourceEditPage id={libraryId} /> : <MediaLibraryEditInner />;
+}
+
+function MediaLibraryEditInner() {
   const runtime = useRuntime();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { channel: routeChannel, libraryId = '' } = useParams();
-  if (routeChannel === 'live') return <LiveSourceEditPage id={libraryId} />;
   const channel = channelOf(routeChannel);
   const query = useQuery(librariesQuery(runtime));
   const library = query.data?.items.find((item) => item.id === libraryId);
@@ -186,12 +204,17 @@ export function MediaLibraryEditPage() {
   );
 }
 
+/** Route shell: same hook-count rule as MediaLibraryEditPage. */
 export function MediaLibraryPermissionsPage() {
+  const { channel: routeChannel = '', libraryId = '' } = useParams();
+  return routeChannel === 'live' ? <LiveSourcePermissionsPage id={libraryId} /> : <MediaLibraryPermissionsInner />;
+}
+
+function MediaLibraryPermissionsInner() {
   const runtime = useRuntime();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { channel: routeChannel, libraryId = '' } = useParams();
-  if (routeChannel === 'live') return <LiveSourcePermissionsPage id={libraryId} />;
   const channel = channelOf(routeChannel);
   const query = useQuery(librariesQuery(runtime));
   const library = query.data?.items.find((item) => item.id === libraryId);

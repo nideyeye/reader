@@ -105,4 +105,17 @@ describe('LiveChannelsPage', () => {
     });
     expect(where()).toContain('group=');
   });
+
+  it('点播失败时给出错误提示而不是未捕获异常', async () => {
+    livePlay.mockRejectedValueOnce(new Error('直播源暂时不可用'));
+    mount('/media/live');
+    await settle(() => root.querySelectorAll('.media-grid .media-tile').length === 2);
+    const tile = Array.from(root.querySelectorAll('button')).find((el) => el.textContent === 'CCTV1')!;
+    await act(async () => {
+      tile.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('直播源暂时不可用');
+  });
 });

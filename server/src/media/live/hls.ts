@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const M3U8 = /^#EXTM3U\b/i;
 
@@ -10,16 +10,28 @@ const M3U8 = /^#EXTM3U\b/i;
  */
 export function rewriteManifest(manifest: string, upstreamBase: string, makeSegUrl: (uri: string) => string): string {
   if (!M3U8.test(manifest.trim())) return manifest;
+  const resolve = (raw: string): string | null => {
+    try {
+      return makeSegUrl(new URL(raw, upstreamBase).toString());
+    } catch {
+      return null;
+    }
+  };
   return manifest
     .split(/\r?\n/)
     .map((line) => {
       const raw = line.trim();
-      if (!raw || raw.startsWith('#')) return line;
-      try {
-        return makeSegUrl(new URL(raw, upstreamBase).toString());
-      } catch {
-        return line;
+      if (!raw) return line;
+      if (raw.startsWith('#')) {
+        // Tag attributes (EXT-X-KEY, EXT-X-MAP, …) carry URIs that would otherwise bypass the proxy.
+        if (!/^#EXT-X-[A-Z-]+:/.test(raw) || !raw.includes('URI="')) return line;
+        return raw.replace(/URI="([^"]+)"/g, (match, uri: string) => {
+          const rewritten = resolve(uri);
+          return rewritten ? `URI="${rewritten}"` : match;
+        });
       }
+      const rewritten = resolve(raw);
+      return rewritten ?? line;
     })
     .join('\n');
 }
@@ -34,5 +46,7 @@ export function signSegmentUrl(token: string, sessionId: string, absoluteUrl: st
 export function verifySegment(token: string, absoluteUrl: string, signature: string | null): boolean {
   if (!signature) return false;
   const expected = createHmac('sha256', token).update(absoluteUrl).digest('hex').slice(0, 32);
-  return signature === expected && /^https?:\/\//i.test(absoluteUrl);
+  const left = Buffer.from(expected),
+    right = Buffer.from(signature);
+  return left.length === right.length && timingSafeEqual(left, right) && /^https?:\/\//i.test(absoluteUrl);
 }

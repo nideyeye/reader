@@ -62,6 +62,7 @@ export class LiveSources {
   constructor(
     private readonly db: MediaDatabase,
     private readonly fetcher: typeof fetch = globalThis.fetch,
+    private readonly timeoutMs = 10_000,
   ) {
     db.transaction(() => {
       db.run(`CREATE TABLE IF NOT EXISTS live_sources (
@@ -147,8 +148,7 @@ export class LiveSources {
       throw badRequest('invalid live source configuration');
     if (typeof input.url !== 'string' || !/^https?:\/\//i.test(input.url))
       throw badRequest('invalid live source configuration');
-    if (input.access !== 'all' && input.access !== 'restricted')
-      throw badRequest('invalid live source configuration');
+    if (input.access !== 'all' && input.access !== 'restricted') throw badRequest('invalid live source configuration');
     const now = Date.now();
     const id = randomUUID();
     this.db.run(
@@ -168,8 +168,7 @@ export class LiveSources {
     const source = this.accessibleSource(actor, id);
     const name = patch.name === undefined ? source.name : String(patch.name).trim();
     const url = patch.url === undefined ? source.url : String(patch.url);
-    if (!name || name.length > 200 || !/^https?:\/\//i.test(url))
-      throw badRequest('invalid live source configuration');
+    if (!name || name.length > 200 || !/^https?:\/\//i.test(url)) throw badRequest('invalid live source configuration');
     this.db.run('UPDATE live_sources SET name=?, url=?, updated_at=? WHERE id=?', name, url, Date.now(), id);
     return this.get(actor, id);
   }
@@ -185,7 +184,7 @@ export class LiveSources {
     this.accessibleSource(actor, id);
     if (access !== 'all' && access !== 'restricted') throw badRequest('invalid live source access');
     this.db.transaction(() => {
-      this.db.run("UPDATE live_sources SET access=?, updated_at=? WHERE id=?", access, Date.now(), id);
+      this.db.run('UPDATE live_sources SET access=?, updated_at=? WHERE id=?', access, Date.now(), id);
       this.db.run('DELETE FROM live_source_users WHERE source_id=?', id);
       for (const userId of userIds)
         this.db.run('INSERT INTO live_source_users(source_id,user_id) VALUES(?,?)', id, userId);
@@ -197,8 +196,10 @@ export class LiveSources {
     this.admin(actor);
     const source = this.accessibleSource(actor, id);
     const now = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const response = await this.fetcher(source.url);
+      const response = await this.fetcher(source.url, { signal: controller.signal });
       if (!response.ok) throw new Error(`upstream responded ${response.status}`);
       const drafts: LiveChannelDraft[] = parsePlaylist(await response.text());
       this.db.transaction(() => {
@@ -226,7 +227,12 @@ export class LiveSources {
       });
       return { channelCount: drafts.length };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message =
+        (error as { name?: string })?.name === 'AbortError'
+          ? 'upstream timeout'
+          : error instanceof Error
+            ? error.message
+            : String(error);
       this.db.run(
         'UPDATE live_sources SET last_refresh_at=?, last_refresh_ok=0, last_refresh_error=?, updated_at=? WHERE id=?',
         now,
@@ -235,6 +241,8 @@ export class LiveSources {
         id,
       );
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -255,6 +263,7 @@ export class LiveSources {
   ): { items: LiveChannel[]; groups: string[] } {
     const sources = this.list(actor).map((source) => source.id);
     if (!sources.length) return { items: [], groups: [] };
+    if (q.sourceId && !sources.includes(q.sourceId)) return { items: [], groups: [] };
     const clauses = [`c.source_id IN (${sources.map(() => '?').join(',')})`];
     const params: string[] = [...sources];
     if (q.sourceId && sources.includes(q.sourceId)) {

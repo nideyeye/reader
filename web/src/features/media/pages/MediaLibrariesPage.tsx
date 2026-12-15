@@ -35,17 +35,23 @@ function LiveSourcesWorkspace({ fromMine, channel }: { fromMine: boolean; channe
     setActionError('');
     try {
       await action();
-      await queryClient.invalidateQueries({ queryKey: ['media'] });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : fallback);
     } finally {
+      // 失败也要重读：刷新失败会把原因写进源的 last_refresh_*，卡片要显示最新状态。
+      await queryClient.invalidateQueries({ queryKey: ['media'] });
       setBusyId(null);
     }
   };
   const sources = query.data?.items ?? [];
   const ready = !query.isPending && !query.error;
   return (
-    <MediaPageFrame className="media-manager-workspace" title="直播源管理" backTo={back} backLabel={fromMine ? '返回我的' : '返回直播'}>
+    <MediaPageFrame
+      className="media-manager-workspace"
+      title="直播源管理"
+      backTo={back}
+      backLabel={fromMine ? '返回我的' : '返回直播'}
+    >
       <FloatingNotice message={actionError} error />
       <QueryFeedback
         pending={query.isPending}

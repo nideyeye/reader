@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { MediaPageFrame } from '../components/MediaPageFrame.tsx';
 import { LiveChannelGrid } from '../components/live-channel-grid.tsx';
@@ -18,10 +19,16 @@ export function LiveChannelsPage() {
   const { search } = useLocation();
   const group = new URLSearchParams(search).get('group') ?? '';
   const query = useLive(runtime, group);
+  const [error, setError] = useState('');
   const play = async (channel: LiveChannel) => {
-    const session = await runtime.mediaApi.livePlay(channel.id);
-    await runtime.player.playLive(session, channel.name);
-    navigate('/media/live/player');
+    setError('');
+    try {
+      const session = await runtime.mediaApi.livePlay(channel.id);
+      await runtime.player.playLive(session, channel.name);
+      navigate('/media/live/player', { replace: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '无法开始播放，请稍后重试。');
+    }
   };
   return (
     <MediaPageFrame title="直播" className="media-catalog-page">
@@ -41,6 +48,11 @@ export function LiveChannelsPage() {
             </Link>
           ))}
         </nav>
+      )}
+      {error && (
+        <p className="media-error" role="alert">
+          {error}
+        </p>
       )}
       {query.data ? (
         query.data.items.length ? (

@@ -9,7 +9,7 @@ export interface PlaybackState {
   loadingStatus: string;
   itemId: string;
   partId: string;
-  channel: 'video' | 'music' | 'audiobook';
+  channel: 'video' | 'music' | 'audiobook' | 'live';
   set(snapshot: Partial<PlaybackState>): void;
 }
 

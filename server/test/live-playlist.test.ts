@@ -58,6 +58,25 @@ test('解析纯文本"名称,URL"格式', () => {
 });
 
 test('跳过非 http URL 与空行', () => {
-  const channels = parsePlaylist(['', 'not-a-url', 'rtsp://1.2.3.4/x', '#EXTINF:-1,台', 'http://1.2.3.4/a.m3u8'].join('\n'));
+  const channels = parsePlaylist(
+    ['', 'not-a-url', 'rtsp://1.2.3.4/x', '#EXTINF:-1,台', 'http://1.2.3.4/a.m3u8'].join('\n'),
+  );
   assert.equal(channels.length, 1);
+});
+
+test('非法百分号编码不中断解析，回退 URL 原文', () => {
+  const channels = parsePlaylist(
+    ['#EXTM3U', '#EXTINF:-1', 'http://1.2.3.4/%ZZ.m3u8', '#EXTINF:-1,台二', 'http://1.2.3.4/ok.m3u8'].join('\n'),
+  );
+  assert.equal(channels.length, 2);
+  assert.equal(channels[1].name, '台二');
+});
+
+test('EXTINF 消费后清空，裸 URL 行不继承上一条的名称分组', () => {
+  const channels = parsePlaylist(
+    ['#EXTM3U', '#EXTINF:-1 group-title="央视频道",CCTV1', 'http://1.2.3.4/a.m3u8', 'http://1.2.3.4/b.m3u8'].join('\n'),
+  );
+  assert.equal(channels[0].name, 'CCTV1');
+  assert.equal(channels[1].name, 'b.m3u8');
+  assert.equal(channels[1].group, '其他');
 });

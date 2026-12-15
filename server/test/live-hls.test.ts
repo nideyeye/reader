@@ -25,7 +25,25 @@ test('绝对与相对 URI 都被改写为 makeSegUrl 的返回值', () => {
 });
 
 test('非 m3u8 文本原样逐行返回', () => {
-  assert.equal(rewriteManifest('not a playlist', BASE, () => 'x'), 'not a playlist');
+  assert.equal(
+    rewriteManifest('not a playlist', BASE, () => 'x'),
+    'not a playlist',
+  );
+});
+
+test('EXT-X-KEY 与 EXT-X-MAP 的 URI 属性同样被改写', () => {
+  const manifest = [
+    '#EXTM3U',
+    '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
+    '#EXT-X-MAP:URI="init.mp4"',
+    '#EXTINF:5,',
+    'seg.ts',
+  ].join('\n');
+  const rewritten = rewriteManifest(manifest, 'http://host/a/list.m3u8', (uri) => `<${uri}>`);
+  const lines = rewritten.split('\n');
+  assert.equal(lines[1], '#EXT-X-KEY:METHOD=AES-128,URI="<http://host/a/key.bin>"');
+  assert.equal(lines[2], '#EXT-X-MAP:URI="<http://host/a/init.mp4>"');
+  assert.equal(lines[4], '<http://host/a/seg.ts>');
 });
 
 test('签名可验证且篡改被拒绝', () => {

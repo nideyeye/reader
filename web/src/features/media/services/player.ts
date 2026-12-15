@@ -178,6 +178,10 @@ export class MediaPlayer extends EventTarget {
   }
   retryPlayback() {
     if (!this.active || this.playbackBlocked || this.loadingStatus) return;
+    if (this.session?.live) {
+      void this.playLive(this.session, this.title);
+      return;
+    }
     void this.resume();
   }
   get canRetryViaProxy() {
@@ -1050,8 +1054,10 @@ export class MediaPlayer extends EventTarget {
     this.subtitles.clear();
     this.audioTracks.clear();
     this.support = '直播流经服务器代理转发。';
-    this.dispatchEvent(new Event('open-controls'));
+    this.liveRetries = { network: 0, media: 0 };
+    // 先同步 store 快照再派发 open-controls：监听器会按 channel 路由到 /media/live/player。
     this.changed();
+    this.dispatchEvent(new Event('open-controls'));
     const engine = await detectLiveEngine(this.media as HTMLVideoElement);
     if (generation !== this.generation) return;
     if (engine === 'none') {
@@ -1063,6 +1069,7 @@ export class MediaPlayer extends EventTarget {
     if (engine === 'native') this.media.src = this.api.streamUrl(session);
     else {
       const { default: Hls } = await import('hls.js');
+      if (generation !== this.generation) return;
       this.destroyHls();
       const instance = new Hls({ backBufferLength: 30 });
       instance.loadSource(this.api.streamUrl(session));
@@ -1070,19 +1077,31 @@ export class MediaPlayer extends EventTarget {
       instance.on(Hls.Events.ERROR, (_event, data) => {
         if (generation !== this.generation) return;
         if (!data.fatal) return;
-        // 网络抖动先自愈；两档恢复都失败才交给错误卡。
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) instance.startLoad();
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) instance.recoverMediaError();
-        else {
-          this.clearStartupTimer();
-          this.loadingStatus = '';
-          this.error = '直播源暂时不可用，请换台重试。';
-          this.changed();
+        // 网络/媒质抖动先自愈，每类限两次；超过就把错误交给错误卡，避免永久静默重试。
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && this.liveRetries.network < 2) {
+          this.liveRetries.network += 1;
+          instance.startLoad();
+          return;
         }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.liveRetries.media < 2) {
+          this.liveRetries.media += 1;
+          instance.recoverMediaError();
+          return;
+        }
+        this.failLive();
       });
       this.hls = instance;
     }
     this.beginLivePlayback(generation);
+  }
+  private liveRetries = { network: 0, media: 0 };
+  private failLive() {
+    this.clearStartupTimer();
+    this.destroyHls();
+    this.loadingStatus = '';
+    this.clickToPlay = false;
+    this.error = '直播源暂时不可用，请换台重试。';
+    this.changed();
   }
   private beginLivePlayback(generation: number) {
     // 直播起播 10 秒兜底：死链不卡界面，直接错误卡换台。
@@ -1090,34 +1109,37 @@ export class MediaPlayer extends EventTarget {
     this.startupTimer = setTimeout(() => {
       if (generation !== this.generation || !this.active) return;
       this.media.pause();
-      this.loadingStatus = '';
-      this.error = '直播源暂时不可用，请换台重试。';
-      this.changed();
+      this.failLive();
     }, 10000);
     const attempt = ++this.sourceAttempt;
     void this.media.play().catch(async (error: { name?: string }) => {
       if (generation !== this.generation || attempt !== this.sourceAttempt) return;
-      if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+      if (error?.name === 'NotAllowedError') {
         // 精简浏览器普遍禁有声自动播放：先静音重试，仍拒则交给「点击播放」浮层。
         this.media.muted = true;
         try {
           await this.media.play();
           return;
         } catch {
-          if (generation !== this.generation) return;
+          if (generation !== this.generation || attempt !== this.sourceAttempt) return;
+          this.clearStartupTimer();
+          this.loadingStatus = '';
+          this.error = '';
+          this.clickToPlay = true;
+          this.changed();
+          return;
         }
       }
-      this.clearStartupTimer();
-      this.loadingStatus = '';
-      this.clickToPlay = false;
-      this.error = '直播源暂时不可用，请换台重试。';
-      this.changed();
+      this.failLive();
     });
   }
   /** 「点击播放」浮层入口：恢复有声重试起播。 */
   retryLive() {
     this.clickToPlay = false;
     this.media.muted = false;
+    this.loadingStatus = '正在连接直播源…';
+    this.error = '';
+    this.changed();
     this.beginLivePlayback(this.generation);
   }
   private async finished() {

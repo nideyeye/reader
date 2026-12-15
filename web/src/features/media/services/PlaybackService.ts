@@ -25,7 +25,11 @@ export class PlaybackService {
         loadingStatus: this.player.loadingStatus,
         itemId,
         partId: this.player.currentPartId,
-        ...(this.player.isVideo ? { channel: 'video' as const } : {}),
+        ...(this.player.isLive
+          ? { channel: 'live' as const }
+          : this.player.isVideo
+            ? { channel: 'video' as const }
+            : {}),
       });
       if (itemId && itemId !== lastItem && !this.player.isVideo) {
         lastItem = itemId;

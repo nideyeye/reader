@@ -5,11 +5,7 @@ Artplayer.CONTEXTMENU = false;
 Artplayer.REMOVE_SRC_WHEN_DESTROY = false;
 Artplayer.DBCLICK_FULLSCREEN = false;
 
-export function enhanceVideo(
-  video: HTMLVideoElement,
-  onToggle: () => void,
-  options: { isLive?: boolean } = {},
-) {
+export function enhanceVideo(video: HTMLVideoElement, onToggle: () => void, options: { isLive?: boolean } = {}) {
   const parent = video.parentElement;
   if (!parent) return null;
   const className = video.className;
