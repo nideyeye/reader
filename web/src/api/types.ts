@@ -29,7 +29,8 @@ export interface User {
 }
 
 export interface InstanceInfo {
-  features?: { media: boolean };
+  /** `totp` is absent on servers without 2FA: gate the authenticator login entry on it. */
+  features?: { media: boolean; totp?: boolean };
   registrationMode?: 'closed' | 'open' | 'invite';
   invitationRequired?: boolean;
   name: string;

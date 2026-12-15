@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../context.ts';
 import { authenticate, currentUser, requireAdmin } from '../auth.ts';
 import { RegistrationService } from '../../services/registration.ts';
-import { badRequest } from '../../lib/errors.ts';
+import { badRequest, unauthorized } from '../../lib/errors.ts';
 
 interface Credentials {
   username?: string;
@@ -86,6 +86,13 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     )
       throw badRequest('valid username and password are required');
     const session = await ctx.users.login(body.username, body.password, request.headers['user-agent'] ?? '');
+    if (ctx.totp?.isEnabled(session.user.id)) {
+      // The password was right, but a 2FA account must present the second factor.
+      // Discard the session this call just issued (the refresh row is revoked; the
+      // access tokens were signed but never leave the process) and challenge instead.
+      ctx.users.revokeByToken(session.refreshToken);
+      throw unauthorized('账号已开启两步验证，请使用验证器动态码完成登录', 'TOTP_REQUIRED');
+    }
     return session;
   });
 
@@ -141,7 +148,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     return {
       name: 'reader',
       apiVersion: 1,
-      features: { media: ctx.settings!.read('modules').mediaEnabled },
+      features: { media: ctx.settings!.read('modules').mediaEnabled, totp: true },
       registrationOpen: ctx.users.canRegisterPublicly(),
       registrationMode: ctx.users.count() === 0 ? 'open' : registration.mode(),
       invitationRequired: ctx.users.count() > 0 && registration.mode() === 'invite',

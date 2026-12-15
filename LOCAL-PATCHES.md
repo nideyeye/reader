@@ -179,10 +179,33 @@ git push --force-with-lease origin local-patches
    漂移；翻页后首次缩放零漂移；滚动模式行为不变。单测 +3：resize 信任不可
    见锚、无锚 px 对齐且幂等、稳定页首自动补锚。
 
+7. `feat(auth): two-step verification (TOTP) passwordless login`
+   两步验证：开启后可用验证器 App 的 6 位动态码免密登录；密码登录降为第一步，
+   通过后必须再补一次动态码（真双因素，不是快捷方式）。改动全在新文件，上游
+   文件只做加行式接线，rebase 时冲突面最小：
+   - 后端 `server/src/services/totp.ts`（新）：secret AES-256-GCM 加密存
+     `user_totp` 表（密钥 `DATA_DIR/totp.key`，`READER_TOTP_SECRET` 可覆盖），
+     ±1 时间窗、重放保护（`last_step`）、8 个 SHA256 恢复码（一次一用）、
+     `auth_version+1` + 撤销全部会话。
+   - `server/src/http/routes/totp.ts`（新）：setup/enable/disable/status/
+     admin reset/免密登录 6 个端点；`auth-protection.ts` 把免密登录并入
+     login 的限流预算，并加一层与 IP 无关的账号级配额（20 次失败/15 分，
+     密码登录共用）——只有 10^6 码空间，只按 IP 记账时换 IP 就能线性放大。
+     密码登录在 `routes/auth.ts` 签发后即弃并抛
+     `TOTP_REQUIRED`，客户端再带着动态码调 `/auth/login/totp`。
+   - 前端 `web/src/features/totp/TotpSettings.tsx`（新，账号页）：
+     二维码用懒加载的 `uqr`（唯一的 web 新依赖）在本地从 otpauth URI 生成，
+     手输密钥兜底；恢复码一次性展示（复制/下载）。登录页在 `/instance`
+     的 `features.totp` 为真时才显示「使用验证器登录」，新旧两端错配安全。
+   - 找回：恢复码自助登录，或管理员在「用户管理」里重置（admin 行不显示，
+     自救走账号页关闭）。
+   - 2FA 管理端点把「输入错了」当 400（不是 401）：否则客户端会把输错密码
+     当成会话失效，一秒钟踢人回登录页。
+     设计与威胁分析见 `docs/two-step-verification.md`。
+
 ## 构建与部署（aliyun）
 
 镜像在本地构建（amd64），流式传输到服务器 `docker load`：
-
 ```sh
 # Chromium 已由 WITH_CHROMIUM=false 裁掉（server/src 无一处引用浏览器，
 # 生产 reader-slim 一直无 Chromium 运行）；基础镜像走 daocloud 镜像源防
@@ -190,14 +213,18 @@ git push --force-with-lease origin local-patches
 docker buildx build --platform linux/amd64 -f server/Dockerfile \
   --build-arg WITH_CHROMIUM=false \
   --build-arg NODE_IMAGE=docker.m.daocloud.io/node:24-alpine \
-  -t reader-patched:20261211 .
-docker save reader-patched:20261211 | gzip | ssh aliyun 'gunzip | docker load'
+  -t reader-patched:20261215-3 .
+docker save reader-patched:20261215-3 | gzip | ssh aliyun 'gunzip | docker load'
 ```
 
 服务器上 `/home/chengshi/reader-deploy/aliyun-compose.yml`：`image:` 改为
-`reader-patched:20261211`，删除 web-patch 的 3 行 volume 挂载（新镜像已含全部
+`reader-patched:20261215-3`，删除 web-patch 的 3 行 volume 挂载（新镜像已含全部
 前端代码），`docker compose -f aliyun-compose.yml up -d reader`。数据卷
 `/srv/books` 与 `/srv/reader/data` 不动，账号/进度/书库原样保留；回滚 = 镜像名
-改回 `reader-slim:latest` 并恢复挂载。
+改回上一版 tag（`reader-patched:20261215-2`，再往前是 `20261215-1`）。
+
+备份 = 整个 `/srv/reader/data` 目录：`reader.db`、`media.db`、`token.secret` 与
+两步验证密钥 `totp.key` 缺一不可（丢了 `totp.key`，已验证用户的动态码全部失效，
+但恢复码还能登录，登录后关闭再重开两步验证即可）。
 
 上游若已修复同类问题，rebase 时丢弃对应提交即可。

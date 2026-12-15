@@ -4043,6 +4043,64 @@ label.media-chapter-filter {
 .account-sync > button {
   margin-top: 8px;
 }
+.totp-settings {
+  margin-top: 0;
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+}
+.totp-settings h3 {
+  font-size: var(--text-title);
+  margin: 0 0 8px;
+}
+.totp-settings > button {
+  margin-top: 8px;
+}
+.totp-qr {
+  width: 180px;
+  margin: 8px 0;
+}
+.totp-qr svg {
+  width: 180px;
+  height: 180px;
+  border-radius: var(--radius-sm);
+}
+.totp-secret {
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+.totp-code-field {
+  display: block;
+  margin: 8px 0;
+  font-size: var(--text-label);
+  color: var(--muted);
+}
+.totp-code-field input {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--text-ui);
+}
+.totp-recovery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: var(--space-2);
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.totp-recovery li {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--text-meta);
+  padding: var(--space-2);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+}
+.totp-recovery-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+.totp-notice.is-error {
+  color: var(--color-danger);
+}
 .media-settings-playing {
   display: flex;
   align-items: center;

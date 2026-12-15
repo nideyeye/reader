@@ -89,6 +89,30 @@ test('failed account attempts return 429 and Retry-After without a proxy-header 
   }
 });
 
+test('one account cannot buy attempts by rotating source addresses', async () => {
+  const app = build();
+  try {
+    for (let index = 0; index < 20; index++) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        remoteAddress: `10.1.0.${index}`,
+        payload: { username: ' OWNER ', password: 'wrong' },
+      });
+      assert.equal(response.statusCode, 401);
+    }
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      remoteAddress: '10.9.9.9',
+      payload: { username: 'owner', password: 'wrong' },
+    });
+    assert.equal(blocked.statusCode, 429);
+  } finally {
+    await app.close();
+  }
+});
+
 test('successful authentication clears account failures, not the per-IP budget', async () => {
   const app = build();
   try {

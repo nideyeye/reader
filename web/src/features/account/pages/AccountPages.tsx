@@ -7,15 +7,18 @@ import { MediaAccountPanel } from '../../media/components/settings.tsx';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { OpdsAccess } from '../../../ui/opds-access.tsx';
 import { McpAccess } from '../../../ui/mcp-access.tsx';
+import { TotpSettings } from '../../totp/TotpSettings.tsx';
 
 /** 账号与连接 (/me/account): who is signed in, and to which server. */
 export function AccountPage() {
-  const account = useRuntime().mediaApi.accountInfo();
+  const runtime = useRuntime();
+  const account = runtime.mediaApi.accountInfo();
   if (!account) return <Navigate to="/me" replace />;
   return (
     <MediaPageFrame className="media-secondary-page" title="账号与连接" backTo="/me" backLabel="返回我的">
       <MediaAccountPanel account={account} />
       <SyncPanel />
+      <TotpSettings api={runtime.api} />
     </MediaPageFrame>
   );
 }

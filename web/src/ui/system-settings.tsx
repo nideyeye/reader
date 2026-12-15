@@ -291,6 +291,18 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
                   >
                     重置密码
                   </button>
+                  <button
+                    className="button"
+                    disabled={busy}
+                    onClick={() =>
+                      confirm({
+                        text: `清除 ${user.username} 的两步验证？清除后该账号可用密码直接登录，旧会话将失效。`,
+                        run: () => api.adminResetTotp(user.id),
+                      })
+                    }
+                  >
+                    重置两步验证
+                  </button>
                 </div>
               )}
             </li>

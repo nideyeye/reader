@@ -263,6 +263,13 @@ export class ReaderApi {
     return session;
   }
 
+  /** Passwordless sign-in with an authenticator (or recovery) code. */
+  async loginTotp(username: string, code: string): Promise<Session> {
+    const session = await this.call<Session>('/api/v1/auth/login/totp', 'POST', { username, code });
+    await this.setSession(session);
+    return session;
+  }
+
   async me(): Promise<User> {
     const generation = this.sessionGeneration;
     const result = await this.get<{ user: User }>('/api/v1/auth/me');
@@ -316,6 +323,26 @@ export class ReaderApi {
     await this.call('/api/v1/auth/password', 'POST', { currentPassword, newPassword });
     // The server revokes every session on a password change, including this one.
     await this.setSession(null);
+  }
+
+  // ---- two-step verification (TOTP) ----
+
+  async totpStatus(): Promise<{ enabled: boolean }> {
+    return this.get('/api/v1/me/totp');
+  }
+  async totpSetup(): Promise<{ secret: string; otpauthUri: string }> {
+    return this.call('/api/v1/me/totp/setup', 'POST', {});
+  }
+  async totpEnable(code: string): Promise<{ recoveryCodes: string[] }> {
+    return this.call('/api/v1/me/totp/enable', 'POST', { code });
+  }
+  async totpDisable(password: string): Promise<void> {
+    await this.call('/api/v1/me/totp/disable', 'POST', { password });
+    // The server revoked every session on this security change, this one included.
+    await this.setSession(null);
+  }
+  async adminResetTotp(id: string): Promise<unknown> {
+    return this.call('/api/v1/admin/users/' + encodeURIComponent(id) + '/totp/reset', 'POST', {});
   }
 
   // ---- shelf ----

@@ -3,6 +3,7 @@ import multipart from '@fastify/multipart';
 import type { AppContext } from './context.ts';
 import { registerErrorHandler } from './errors.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
+import { registerTotpRoutes } from './routes/totp.ts';
 import { registerLibraryRoutes } from './routes/library.ts';
 import { registerSyncRoutes } from './routes/sync.ts';
 import { registerStatsRoutes } from './routes/stats.ts';
@@ -20,6 +21,7 @@ import type { MediaService } from '../media/start-runtime.ts';
 import { isOriginAllowed, resolveCorsOrigin } from './cors.ts';
 import { BusinessSettings } from '../services/business-settings.ts';
 import { TtsService } from '../services/tts.ts';
+import { TotpService } from '../services/totp.ts';
 import { registerBusinessSettingsRoutes } from './routes/business-settings.ts';
 import { registerAiRoutes } from './routes/ai.ts';
 import { serializeRequest } from './request-log.ts';
@@ -91,7 +93,12 @@ export function buildApp(ctx: AppContext, mediaRuntime?: MediaService): FastifyI
   registerAuthProtection(app);
   app.options('/*', async (_request, reply) => reply.status(204).send());
 
+  // Constructed here (not in main.ts) so every buildApp caller — tests included — gets
+  // 2FA support without wiring; construction is side-effect-free (the key file is
+  // created lazily on first enrollment, see TotpService.loadKey).
+  ctx.totp ??= new TotpService(ctx.db, ctx.config);
   registerAuthRoutes(app, ctx);
+  registerTotpRoutes(app, ctx);
   registerBusinessSettingsRoutes(app, ctx);
   registerAiRoutes(app, ctx);
   registerLibraryRoutes(app, ctx);

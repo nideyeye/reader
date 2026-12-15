@@ -392,4 +392,14 @@ CREATE TABLE IF NOT EXISTS source_access (
   checked_at INTEGER,
   PRIMARY KEY(source_id,user_id)
 );
+
+CREATE TABLE IF NOT EXISTS user_totp (
+  user_id          TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret_encrypted TEXT NOT NULL,
+  enabled          INTEGER NOT NULL DEFAULT 0,
+  recovery_hashes  TEXT NOT NULL DEFAULT '[]',
+  last_step        INTEGER NOT NULL DEFAULT 0,
+  created_at       INTEGER NOT NULL,
+  confirmed_at     INTEGER
+);
 `;

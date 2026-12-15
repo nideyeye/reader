@@ -32,6 +32,17 @@ export interface PublicUser {
   mediaEnabled: boolean;
 }
 
+/** A freshly signed session bundle (access + resource + persisted refresh token). */
+export interface IssuedSession {
+  user: PublicUser;
+  accessToken: string;
+  accessTokenExpiresAt: number;
+  resourceToken: string;
+  resourceTokenExpiresAt: number;
+  refreshToken: string;
+  refreshTokenExpiresAt: number;
+}
+
 export function toPublicUser(row: UserRow): PublicUser {
   return {
     id: row.id,
@@ -154,19 +165,7 @@ export class UserService {
     return this.create({ ...input, role: requestedRole });
   }
 
-  async login(
-    username: string,
-    password: string,
-    device = '',
-  ): Promise<{
-    user: PublicUser;
-    accessToken: string;
-    accessTokenExpiresAt: number;
-    resourceToken: string;
-    resourceTokenExpiresAt: number;
-    refreshToken: string;
-    refreshTokenExpiresAt: number;
-  }> {
+  async login(username: string, password: string, device = ''): Promise<IssuedSession> {
     const row = this.db.get<UserRow>('SELECT * FROM users WHERE username = ? COLLATE NOCASE', username.trim());
     // Always run a hash comparison so a missing user and a wrong password take
     // comparable time and cannot be distinguished by timing.
@@ -175,7 +174,15 @@ export class UserService {
     );
     if (!row || !ok) throw unauthorized('invalid username or password', 'BAD_CREDENTIALS');
     if (row.disabled === 1) throw forbidden('account disabled', 'ACCOUNT_DISABLED');
+    return this.issueSession(row, device);
+  }
 
+  /**
+   * Signs a full session for an already-verified user. The single implementation of the
+   * signing path: password login and TOTP login both come through here so a change to
+   * what a session contains can never drift between the two.
+   */
+  issueSession(row: UserRow, device = ''): IssuedSession {
     const access = signAccessToken(this.config, { id: row.id, role: row.role, authVersion: row.auth_version ?? 0 });
     const resource = signResourceToken(this.config, { id: row.id, role: row.role, authVersion: row.auth_version ?? 0 });
     const refresh = newRefreshToken();

@@ -44,8 +44,10 @@ export class ApiError extends Error {
    * the client cannot classify.
    */
   get isAuthFailure(): boolean {
-    // Source credentials are independent of the reader account session.
-    if (['AUTH_REQUIRED', 'AUTH_EXPIRED', 'VERIFICATION_REQUIRED'].includes(this.code)) return false;
+    // Source credentials are independent of the reader account session. TOTP_REQUIRED
+    // is a login challenge (the second factor is being asked for), not a dead session —
+    // treating it as one would bounce the login form's code step back to itself.
+    if (['AUTH_REQUIRED', 'AUTH_EXPIRED', 'VERIFICATION_REQUIRED', 'TOTP_REQUIRED'].includes(this.code)) return false;
     if (this.kind === 'unauthorized') return true;
     if (this.kind !== 'forbidden') return false;
     return AUTH_FAILURE_CODES.has(this.code);

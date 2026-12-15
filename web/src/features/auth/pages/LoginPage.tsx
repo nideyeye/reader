@@ -12,6 +12,8 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [totpMode, setTotpMode] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [registering, setRegistering] = useState(false);
@@ -85,13 +87,21 @@ export function LoginPage() {
     event.preventDefault();
     const url = validServerUrl(serverUrl);
     const name = username.trim();
-    if (!url || !name || !password) {
-      setError('请填写有效的服务端地址、用户名和密码');
-      return;
-    }
-    if (password.length < 8) {
-      setError('密码至少 8 位');
-      return;
+    const useTotp = totpMode && !registering;
+    if (useTotp) {
+      if (!url || !name || !totpCode.trim()) {
+        setError('请填写有效的服务端地址、用户名和验证码');
+        return;
+      }
+    } else {
+      if (!url || !name || !password) {
+        setError('请填写有效的服务端地址、用户名和密码');
+        return;
+      }
+      if (password.length < 8) {
+        setError('密码至少 8 位');
+        return;
+      }
     }
     if (registering && instance && !instance.registrationOpen) {
       setError('此实例已关闭公开注册，请使用已有账号登录');
@@ -103,27 +113,35 @@ export function LoginPage() {
     try {
       if (registering)
         await runtime.api.register(name, password, displayName.trim() || undefined, inviteCode.trim() || undefined);
+      else if (useTotp) await runtime.api.loginTotp(name, totpCode.trim());
       else await runtime.api.login(name, password);
       await runtime.settings.setServerUrl(url);
       await runtime.authenticated();
     } catch (reason) {
-      setError(
-        reason instanceof ApiError
-          ? reason.isConnectivity
-            ? '连不上服务端，检查地址和网络'
-            : reason.code === 'REGISTRATION_DISABLED'
-              ? '此实例已关闭公开注册，请让管理员创建账号'
-              : reason.code === 'INVITE_REQUIRED' || reason.code === 'INVALID_INVITE'
-                ? '请输入有效的邀请码'
-                : reason.code === 'PASSWORD_TOO_SHORT'
-                  ? '密码至少 8 位'
-                  : reason.isAuthFailure
-                    ? '用户名或密码错误'
-                    : reason.message
-          : reason instanceof Error
-            ? reason.message
-            : '登录失败',
-      );
+      if (reason instanceof ApiError && reason.code === 'TOTP_REQUIRED') {
+        // The password was right; the second factor is the next step, not a failure.
+        setTotpMode(true);
+        setError('');
+        setNotice('密码正确，请输入验证器动态码完成登录');
+      } else {
+        setError(
+          reason instanceof ApiError
+            ? reason.isConnectivity
+              ? '连不上服务端，检查地址和网络'
+              : reason.code === 'REGISTRATION_DISABLED'
+                ? '此实例已关闭公开注册，请让管理员创建账号'
+                : reason.code === 'INVITE_REQUIRED' || reason.code === 'INVALID_INVITE'
+                  ? '请输入有效的邀请码'
+                  : reason.code === 'PASSWORD_TOO_SHORT'
+                    ? '密码至少 8 位'
+                    : reason.isAuthFailure
+                      ? '用户名或密码错误'
+                      : reason.message
+            : reason instanceof Error
+              ? reason.message
+              : '登录失败',
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -204,29 +222,49 @@ export function LoginPage() {
             />
           </div>
         )}
-        <div className="field">
-          <label htmlFor="login-password">
-            密码 <em>*</em>
-          </label>
-          <div className="login-password-input">
+        {!totpMode && (
+          <div className="field">
+            <label htmlFor="login-password">
+              密码 <em>*</em>
+            </label>
+            <div className="login-password-input">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={registering ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(event) => setPassword(event.currentTarget.value)}
+                required
+              />
+              <button
+                type="button"
+                className="login-password-toggle"
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                onClick={() => setShowPassword((value) => !value)}
+              >
+                {showPassword ? <Icon name="eye-off" size={18} /> : <Icon name="eye" size={18} />}
+              </button>
+            </div>
+          </div>
+        )}
+        {!registering && totpMode && (
+          <div className="field">
+            <label htmlFor="login-totp-code">
+              验证码 <em>*</em>
+            </label>
             <input
-              id="login-password"
-              type={showPassword ? 'text' : 'password'}
-              autoComplete={registering ? 'new-password' : 'current-password'}
-              value={password}
-              onChange={(event) => setPassword(event.currentTarget.value)}
+              id="login-totp-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={14}
+              placeholder="6 位动态码或恢复码"
+              value={totpCode}
+              onChange={(event) => setTotpCode(event.currentTarget.value)}
+              autoFocus
               required
             />
-            <button
-              type="button"
-              className="login-password-toggle"
-              aria-label={showPassword ? '隐藏密码' : '显示密码'}
-              onClick={() => setShowPassword((value) => !value)}
-            >
-              {showPassword ? <Icon name="eye-off" size={18} /> : <Icon name="eye" size={18} />}
-            </button>
           </div>
-        </div>
+        )}
         {registering && <p className="login-register-hint">注册后会自动登录并保存此服务端地址。</p>}
         {notice && (
           <div className={'login-notice' + (instance ? '' : ' is-warning')} role="status">
@@ -242,10 +280,33 @@ export function LoginPage() {
           {busy ? '登录中…' : registering ? '注册并登录' : '登录'}
         </button>
         <p className="login-session-hint">登录状态自动保持，无需每天重新登录</p>
+        {!registering && instance?.features?.totp && (
+          <div className="login-switch">
+            <span>{totpMode ? '想用密码登录？' : '想免密登录？'}</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setTotpMode((value) => !value);
+                setError('');
+                setNotice('');
+              }}
+            >
+              {totpMode ? '使用密码登录' : '使用验证器登录'}
+            </button>
+          </div>
+        )}
         {(canRegister || registering) && (
           <div className="login-switch">
             <span>{registering ? '已有账号？' : '还没有账号？'}</span>
-            <button type="button" disabled={busy} onClick={() => setRegistering((value) => !value)}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setRegistering((value) => !value);
+                setTotpMode(false);
+              }}
+            >
               {registering ? '返回登录' : '注册新账号'}
             </button>
           </div>
