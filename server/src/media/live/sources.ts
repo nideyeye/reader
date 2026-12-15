@@ -50,10 +50,12 @@ interface ChannelRow {
   source_id: string;
   name: string;
   group: string;
+  url: string;
   logo: string | null;
   response_ms: number | null;
   position: number;
 }
+export type LiveChannelRow = ChannelRow;
 
 /** Independent, additive live-TV schema; the catalog tables are never touched. */
 export class LiveSources {
@@ -270,7 +272,7 @@ export class LiveSources {
   }
 
   /** Package-internal: throws unless the actor may see this channel (used by live playback sessions). */
-  assertChannelVisible(actor: MediaActorLike, channelId: string): ChannelRow {
+  assertChannelVisible(actor: MediaActorLike, channelId: string): LiveChannelRow {
     const row = this.db.get<ChannelRow>(
       `SELECT c.* FROM live_channels c JOIN live_sources s ON s.id=c.source_id WHERE c.id=? AND
         (?='admin' OR s.access='all' OR EXISTS (SELECT 1 FROM live_source_users u

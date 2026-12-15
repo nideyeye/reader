@@ -12,6 +12,9 @@ import type { CatalogQuery } from '../../media/catalog-query.ts';
 import { executeCatalogQuery } from '../../media/catalog-query.ts';
 import type { MediaItemKind, MediaBrowseKind, MediaSort } from '../../media/catalog.ts';
 import { MediaPlayback } from '../../media/playback.ts';
+import { LiveSources } from '../../media/live/sources.ts';
+import { LivePlayback } from '../../media/live/playback.ts';
+import { registerLiveRoutes } from './media-live.ts';
 import { MediaTimeStats } from '../../media/time-stats.ts';
 import { MediaUserState } from '../../media/user-state.ts';
 import { MediaScraping } from '../../media/scraping.ts';
@@ -60,15 +63,21 @@ export function registerMediaRoutes(
   const libraries = new MediaLibraries(database, true, accounts, references, ctx.config.dataDir),
     scanner = new MediaScanner(database, libraries, undefined, app.log, () => settings.read('scanning'));
   const playback = new MediaPlayback(database, libraries, accounts, () => settings.read('playback').mode);
+  const liveSources = new LiveSources(database),
+    livePlayback = new LivePlayback(database, liveSources, accounts);
   const streams = new Map<Readable, () => void>();
   app.addHook('onSend', async (request, reply, payload) => {
     if (!(payload instanceof Readable) || !request.url.startsWith('/api/v1/media/')) return payload;
-    const streamMatch = /^\/api\/v1\/media\/streams\/([^/?]+)/.exec(request.url);
+    const streamMatch = /^\/api\/v1\/media\/streams\/live\/([^/?]+)/.exec(request.url);
     const validate = () => {
       if (!settings.read('modules').mediaEnabled) throw new AppError(403, 'MEDIA_DISABLED', '影音模块已关闭');
       if (streamMatch) {
         const ticket = new URL(request.url, 'http://localhost').searchParams.get('ticket') ?? '';
-        playback.authorizeStream(decodeURIComponent(streamMatch[1]!), ticket);
+        livePlayback.authorizeStream(decodeURIComponent(streamMatch[1]!), ticket);
+      } else if (/^\/api\/v1\/media\/streams\//.test(request.url)) {
+        const streamMatch = /^\/api\/v1\/media\/streams\/([^/?]+)/.exec(request.url);
+        const ticket = new URL(request.url, 'http://localhost').searchParams.get('ticket') ?? '';
+        if (streamMatch) playback.authorizeStream(decodeURIComponent(streamMatch[1]!), ticket);
       } else if (request.currentUser) {
         const account = accounts.get(request.currentUser.id);
         if (!account || account.disabled || account.media_enabled === 0)
@@ -1591,4 +1600,11 @@ export function registerMediaRoutes(
       }
     },
   );
+  registerLiveRoutes(app, {
+    sources: liveSources,
+    playback: livePlayback,
+    auth,
+    requireAdmin,
+    currentUser: (request) => currentUser(request) as unknown as { id: string; role: 'admin' | 'member' },
+  });
 }

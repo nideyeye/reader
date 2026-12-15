@@ -38,7 +38,7 @@ export function parsePlaylist(text: string): LiveChannelDraft[] {
       continue;
     }
     push({
-      name: pending?.name || decodeURIComponent(line.slice(line.lastIndexOf('/') + 1).split('?')[0]) || line,
+      name: pending?.name || decodeURIComponent(line.slice(line.lastIndexOf('/') + 1).split('?')[0] ?? '') || line,
       group: pending?.group || '其他',
       logo: pending?.logo ?? null,
       responseMs: pending?.responseMs ?? null,
@@ -56,7 +56,8 @@ export function parsePlaylist(text: string): LiveChannelDraft[] {
   function extinf(line: string): { name: string; group: string; logo: string | null; responseMs: number | null } {
     const comma = line.indexOf(',');
     const attrs: Record<string, string> = {};
-    if (comma >= 0) for (const match of line.slice(0, comma).matchAll(ATTRS)) attrs[match[1]!] = match[2]!;
+    // `#EXTINF:5 group-title="卫视频道"` (no comma, no title) is a real-world line: scan the whole prefix.
+    for (const match of line.slice(0, comma >= 0 ? comma : line.length).matchAll(ATTRS)) attrs[match[1]!] = match[2]!;
     const ms = Number.parseInt(attrs['response-time'] ?? '', 10);
     return {
       name: comma >= 0 ? line.slice(comma + 1).trim() : '',

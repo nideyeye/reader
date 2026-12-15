@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { MediaDatabase } from '../read-database.ts';
 import { unauthorized } from '../../lib/errors.ts';
-import type { DatabaseMediaAccounts, MediaAccounts } from '../accounts.ts';
-import { LiveSources, type LiveChannel, type MediaActorLike } from './sources.ts';
+import { DatabaseMediaAccounts } from '../accounts.ts';
+import type { MediaAccounts } from '../accounts.ts';
+import { LiveSources, type LiveChannelRow, type MediaActorLike } from './sources.ts';
 
 const SESSION_TTL = 6 * 60 * 60 * 1000;
 const CLEANUP_GRACE = 24 * 60 * 60 * 1000;
@@ -84,7 +85,7 @@ export class LivePlayback {
     };
   }
 
-  authorizeStream(id: string, ticket: string): { actor: MediaActorLike; channel: LiveChannel } {
+  authorizeStream(id: string, ticket: string): { actor: MediaActorLike; channel: LiveChannelRow } {
     const session = this.db.get<SessionRow>(
       'SELECT * FROM live_sessions WHERE id=? AND token_hash=?',
       id,
