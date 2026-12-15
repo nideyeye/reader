@@ -135,7 +135,9 @@ export function registerLiveRoutes(
       if (!/^application\/(vnd\.apple\.|x-)?mpegurl/i.test(type) && !text.trimStart().startsWith('#EXTM3U'))
         throw new AppError(502, 'LIVE_UNSUPPORTED_SOURCE', '直播源不是可用的 HLS 流');
       reply.header('cache-control', 'private, no-store').header('referrer-policy', 'no-referrer');
-      return rewriteManifest(text, channel.url, (uri) => signSegmentUrl(request.query.ticket!, request.params.session!, uri));
+      return reply.type('application/vnd.apple.mpegurl').send(
+        rewriteManifest(text, channel.url, (uri) => signSegmentUrl(request.query.ticket!, request.params.session!, uri)),
+      );
     },
   );
 

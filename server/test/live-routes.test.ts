@@ -123,6 +123,7 @@ test('POST play 返回 Playback 同形对象并播放改写后的清单', async 
   // 拉取清单：改写成分片代理地址
   const manifest = await instance.inject({ url: session.streamUrl, headers: member });
   assert.equal(manifest.statusCode, 200);
+  assert.match(manifest.headers['content-type'] as string, /application\/vnd\.apple\.mpegurl/);
   assert.match(manifest.body, /\/api\/v1\/media\/streams\/live\/.+\/seg\?/);
   assert.ok(manifest.body.includes('##EXT-X-VERSION:3'));
   // 从改写清单取 .ts 分片的代理地址，透传上游字节
