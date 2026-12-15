@@ -68,6 +68,15 @@ test('直播源 CRUD、频道列表与权限过滤', async (t) => {
   const refreshed = await instance.inject({ method: 'POST', url: `/api/v1/media/live/sources/${source.id}/refresh`, headers: admin });
   assert.equal(refreshed.statusCode, 202);
   assert.equal(refreshed.json().channelCount, 2);
+  await instance.inject({
+    method: 'PUT',
+    url: `/api/v1/media/live/sources/${source.id}/access`,
+    headers: admin,
+    payload: { access: 'restricted', userIds: ['member'] },
+  });
+  const config = await instance.inject({ url: `/api/v1/media/live/sources/${source.id}/configuration`, headers: admin });
+  assert.equal(config.statusCode, 200);
+  assert.deepEqual(config.json(), { access: 'restricted', userIds: ['member'] });
   const channels = await instance.inject({ url: '/api/v1/media/live/channels', headers: member });
   assert.equal(channels.statusCode, 200);
   const body = channels.json();

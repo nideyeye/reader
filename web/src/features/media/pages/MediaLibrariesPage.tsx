@@ -6,16 +6,75 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
-import { jobsQuery, librariesQuery } from '../queries/media.queries.ts';
+import { jobsQuery, librariesQuery, liveSourcesQuery } from '../queries/media.queries.ts';
 import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx';
 import { MediaLibraryList } from '../components/library-list.tsx';
 import { MediaLibraryCreate } from '../components/library-create.tsx';
 import { MediaScanSettings } from '../components/scan-settings.tsx';
-import type { Library, MediaChannel, ScanJob } from '../api/media-api.ts';
+import { LiveManager } from '../components/live-manager.tsx';
+import { LiveSourceEditor } from '../components/live-source-editor.tsx';
+import type { Library, LiveSource, MediaChannel, ScanJob } from '../api/media-api.ts';
 
-const channels: MediaChannel[] = ['video', 'music', 'audiobook'];
+const channels: MediaChannel[] = ['video', 'music', 'audiobook', 'live'];
 function safeChannel(value: string | undefined): MediaChannel {
   return value && channels.includes(value as MediaChannel) ? (value as MediaChannel) : 'video';
+}
+
+/** 直播源管理工作区：与媒体库管理同一套卡片样式与操作动线。 */
+function LiveSourcesWorkspace({ fromMine, channel }: { fromMine: boolean; channel: MediaChannel }) {
+  const runtime = useRuntime();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState('');
+  const query = useQuery(liveSourcesQuery(runtime));
+  const back = fromMine ? '/me' : `/media/${channel}`;
+  const act = async (id: string, action: () => Promise<unknown>, fallback: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    setActionError('');
+    try {
+      await action();
+      await queryClient.invalidateQueries({ queryKey: ['media'] });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : fallback);
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const sources = query.data?.items ?? [];
+  const ready = !query.isPending && !query.error;
+  return (
+    <MediaPageFrame className="media-manager-workspace" title="直播源管理" backTo={back} backLabel={fromMine ? '返回我的' : '返回直播'}>
+      <FloatingNotice message={actionError} error />
+      <QueryFeedback
+        pending={query.isPending}
+        error={query.error}
+        retry={() => {
+          void query.refetch();
+        }}
+      />
+      {ready && (
+        <LiveManager
+          sources={sources}
+          busy={busyId !== null}
+          onCreate={() => navigate(`/media/${channel}/settings/libraries/new`)}
+          onEdit={(source: LiveSource) =>
+            navigate(`/media/${channel}/settings/libraries/${encodeURIComponent(source.id)}/edit`)
+          }
+          onPermissions={(source: LiveSource) =>
+            navigate(`/media/${channel}/settings/libraries/${encodeURIComponent(source.id)}/permissions`)
+          }
+          onRefresh={(source) =>
+            void act(source.id, () => runtime.mediaApi.liveSourceRefresh(source.id), '刷新失败，请稍后重试。')
+          }
+          onRemove={(source) =>
+            void act(source.id, () => runtime.mediaApi.liveSourceRemove(source.id), '删除失败，请稍后重试。')
+          }
+        />
+      )}
+    </MediaPageFrame>
+  );
 }
 
 export function MediaLibrariesPage() {
@@ -67,6 +126,7 @@ export function MediaLibrariesPage() {
       () => runtime.mediaApi.request(`libraries/${encodeURIComponent(id)}/scan`, 'POST'),
       '扫描请求失败，请稍后重试。',
     );
+  if (channel === 'live') return <LiveSourcesWorkspace fromMine={fromMine} channel={channel} />;
   const cancel = (job: ScanJob) =>
     act(
       job.libraryId ?? job.id,
@@ -155,6 +215,38 @@ export function MediaLibrariesPage() {
   );
 }
 
+/** 新建直播源：预填 best-fan 订阅地址，保存后回列表。 */
+function LiveSourceCreatePage() {
+  const runtime = useRuntime();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const back = '/media/live/settings/libraries';
+  return (
+    <MediaPageFrame className="media-manager-workspace" title="新建直播源" backTo={back} backLabel="返回直播源管理">
+      <LiveSourceEditor
+        initial={null}
+        busy={saving}
+        error={error}
+        onSubmit={(input) => {
+          setSaving(true);
+          setError('');
+          runtime.mediaApi
+            .liveSourceCreate({ ...input, access: 'all' })
+            .then(() => {
+              void queryClient.invalidateQueries({ queryKey: ['media'] });
+              navigate(back);
+            })
+            .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '保存失败'))
+            .finally(() => setSaving(false));
+        }}
+        onCancel={() => navigate(back)}
+      />
+    </MediaPageFrame>
+  );
+}
+
 export function MediaLibraryCreatePage() {
   const runtime = useRuntime();
   const navigate = useNavigate();
@@ -169,6 +261,7 @@ export function MediaLibraryCreatePage() {
       </MediaPageFrame>
     );
   const mediaChannel = channel;
+  if (channel === 'live') return <LiveSourceCreatePage />;
   return (
     <MediaPageFrame
       className="media-manager-workspace"

@@ -13,11 +13,16 @@ export function MediaPermissions({
   library,
   onSaved,
   onCancel,
+  loadAccess,
+  saveAccess,
 }: {
   api: MediaApi;
   library: Library;
   onSaved: (access: Library['access']) => void;
   onCancel: () => void;
+  /** Defaults read/write the media library endpoints; live sources pass their own. */
+  loadAccess?: (signal: AbortSignal) => Promise<{ access: Library['access']; userIds: string[] }>;
+  saveAccess?: (access: Library['access'], userIds: string[], signal: AbortSignal) => Promise<void>;
 }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -57,15 +62,18 @@ export function MediaPermissions({
     setReady(false);
     setError('');
     setCause(undefined);
-    void Promise.all([
+    const loading = Promise.all([
       api.users(),
-      api.request<{ access: Library['access']; userIds: string[] }>(
-        `libraries/${library.id}/configuration`,
-        'GET',
-        undefined,
-        controller.signal,
-      ),
-    ])
+      loadAccess
+        ? loadAccess(controller.signal)
+        : api.request<{ access: Library['access']; userIds: string[] }>(
+            `libraries/${library.id}/configuration`,
+            'GET',
+            undefined,
+            controller.signal,
+          ),
+    ]);
+    loading
       .then(([people, config]) => {
         if (!controller.signal.aborted) {
           setUsers(people.users);
@@ -85,7 +93,7 @@ export function MediaPermissions({
       controller.abort();
       pending.current?.abort();
     };
-  }, [api, library.id, attempt]);
+  }, [api, library.id, attempt, loadAccess]);
   const save = async () => {
     if (pending.current || !ready) return;
     const controller = new AbortController();
@@ -93,7 +101,9 @@ export function MediaPermissions({
     setSaving(true);
     setError('');
     try {
-      await api.request(`libraries/${library.id}/access`, 'PUT', { access, userIds: selected }, controller.signal);
+      if (saveAccess) await saveAccess(access, selected, controller.signal);
+      else
+        await api.request(`libraries/${library.id}/access`, 'PUT', { access, userIds: selected }, controller.signal);
       if (!controller.signal.aborted) onSaved(access);
     } catch (error) {
       if (!controller.signal.aborted)

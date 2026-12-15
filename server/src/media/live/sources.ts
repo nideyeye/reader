@@ -238,6 +238,17 @@ export class LiveSources {
     }
   }
 
+  /** Admin: the access configuration shape consumed by the permissions editor. */
+  configuration(actor: MediaActorLike, id: string): { access: 'all' | 'restricted'; userIds: string[] } {
+    this.admin(actor);
+    this.accessibleSource(actor, id);
+    const rows = this.db.all<{ user_id: string }>(
+      'SELECT user_id FROM live_source_users WHERE source_id=? ORDER BY user_id',
+      id,
+    );
+    return { access: this.accessibleSource(actor, id).access, userIds: rows.map((row) => row.user_id) };
+  }
+
   channels(
     actor: MediaActorLike,
     q: { sourceId?: string; group?: string } = {},

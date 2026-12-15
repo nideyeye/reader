@@ -69,6 +69,11 @@ export function registerLiveRoutes(
       return reply.status(204).send();
     },
   );
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/media/live/sources/:id/configuration',
+    { logLevel: 'silent', preHandler: adminOnly },
+    async (request) => sources.configuration(currentUser(request), request.params.id!),
+  );
   app.put<{ Params: { id: string }; Body: { access: 'all' | 'restricted'; userIds?: string[] } }>(
     '/api/v1/media/live/sources/:id/access',
     { logLevel: 'silent', preHandler: adminOnly },

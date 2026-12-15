@@ -46,6 +46,12 @@ export function liveChannelsQuery(runtime: AppRuntime, group?: string) {
     queryFn: ({ signal }) => runtime.mediaApi.liveChannels(group ? { group } : undefined, signal),
   });
 }
+export function liveSourcesQuery(runtime: AppRuntime) {
+  return queryOptions({
+    queryKey: [...scope(runtime), 'live-sources'],
+    queryFn: ({ signal }) => runtime.mediaApi.liveSources(signal),
+  });
+}
 export function catalogQuery(runtime: AppRuntime, channel: MediaChannel, kind: string, params: URLSearchParams) {
   const library = params.get('library') ?? '',
     offset = Math.max(0, Number(params.get('offset')) || 0);
