@@ -58,8 +58,9 @@ describe('shell navigation', () => {
         '/media/music/albums',
         '/media/audiobook/books',
         '/media/audiobook/narrators',
+        '/media/live',
       ].map(navMode),
-    ).toEqual(Array(7).fill('top'));
+    ).toEqual(Array(8).fill('top'));
     expect(navMode('/media/audiobook/narrators/someone')).toBe('push');
     expect(
       [
@@ -71,8 +72,8 @@ describe('shell navigation', () => {
         '/media/queue',
       ].map(navMode),
     ).toEqual(Array(6).fill('push'));
-    expect(['/book/abc', '/media/video/player', '/media/music/player/lyrics'].map(navMode)).toEqual(
-      Array(3).fill('hidden'),
+    expect(['/book/abc', '/media/video/player', '/media/music/player/lyrics', '/media/live/player'].map(navMode)).toEqual(
+      Array(4).fill('hidden'),
     );
   });
 

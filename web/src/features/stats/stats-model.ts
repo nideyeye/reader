@@ -135,6 +135,8 @@ export function mergeSeries(periods: Period[], reading?: ReadingStats, media?: M
     if (row) row.byKind.reading += point.seconds;
   }
   for (const point of media?.series ?? []) {
+    // 一期直播不计时长（无进度概念），服务器也不会返回 live 行；双保险跳过。
+    if (point.channel === 'live') continue;
     const row = byKey.get(point.key);
     if (row) row.byKind[point.channel] += point.seconds;
   }
@@ -158,13 +160,15 @@ export function mergeWorks(reading?: ReadingStats, media?: MediaTimeStats): Stat
       subtitle: work.author,
       seconds: work.seconds,
     })),
-    ...(media?.works ?? []).map((work) => ({
-      kind: work.channel,
-      id: work.id,
-      title: work.title,
-      subtitle: '',
-      seconds: work.seconds,
-    })),
+    ...(media?.works ?? [])
+      .filter((work) => work.channel !== 'live')
+      .map((work) => ({
+        kind: work.channel as StatKind,
+        id: work.id,
+        title: work.title,
+        subtitle: '',
+        seconds: work.seconds,
+      })),
   ]
     .filter((work) => work.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds);

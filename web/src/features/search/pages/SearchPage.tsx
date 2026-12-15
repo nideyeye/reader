@@ -15,7 +15,7 @@ import '../../home/styles/home.css';
 import '../styles/search.css';
 import { useMediaEnabled } from '../../../shared/stores/features.ts';
 
-const channelLabels: Record<MediaChannel, string> = { video: '影视', music: '音乐', audiobook: '有声书' };
+const channelLabels: Record<MediaChannel, string> = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' };
 const BOOK_LIMIT = 12,
   MEDIA_LIMIT = 8;
 /** Long enough to fold a word being typed into one request, short enough to feel live. */

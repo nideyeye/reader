@@ -18,7 +18,9 @@ import type { Detail, MediaChannel, Part } from '../api/media-api.ts';
 
 const channels = ['video', 'music', 'audiobook'] as const;
 function safeChannel(value: string | undefined): MediaChannel {
-  return value && channels.includes(value as MediaChannel) ? (value as MediaChannel) : 'video';
+  return value && (channels as readonly string[]).includes(value) && value !== 'live'
+    ? (value as MediaChannel)
+    : 'video';
 }
 
 function useItemPage() {

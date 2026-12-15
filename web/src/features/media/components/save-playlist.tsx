@@ -65,7 +65,7 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
       {preview && (
         <>
           <p>
-            将当前 {preview.newCount} 项保存为{{ video: '影视', music: '音乐', audiobook: '有声书' }[preview.channel]}
+            将当前 {preview.newCount} 项保存为{{ video: '影视', music: '音乐', audiobook: '有声书', live: '直播' }[preview.channel]}
             待播队列，替换已有 {preview.existingCount} 项。其他频道和当前播放不变。
           </p>
           {changed && <p>当前列表已变化，请重新预览。</p>}

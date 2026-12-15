@@ -5,9 +5,9 @@ export function useMediaChannel(): MediaChannel {
   const { pathname } = useLocation();
   // Static routes (audiobook/narrators…) have no :channel param; the path still names it.
   const channel = param ?? /^\/media\/([^/]+)/.exec(pathname)?.[1];
-  return channel === 'music' || channel === 'audiobook' ? channel : 'video';
+  return channel === 'music' || channel === 'audiobook' || channel === 'live' ? channel : 'video';
 }
-export const channelLabels = { video: '影视', music: '音乐', audiobook: '有声书' };
+export const channelLabels = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' };
 export const channelCategories = {
   video: [
     { path: '', kind: 'video', label: '首页' },
@@ -23,4 +23,5 @@ export const channelCategories = {
     { path: 'books', kind: 'audiobook', label: '有声书' },
     { path: 'narrators', kind: 'narrator', label: '演播者' },
   ],
+  live: [{ path: '', kind: 'live', label: '频道' }],
 };

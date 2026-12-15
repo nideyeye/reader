@@ -401,7 +401,7 @@ function AdminOverview({ query, label }: { query: TimeStatsQuery; label: string 
     .map((user) => {
       const byKind: Record<StatKind, number> = { reading: user.seconds, video: 0, audiobook: 0, music: 0 };
       for (const row of (enabled ? media.data : undefined) ?? [])
-        if (row.userId === user.userId) byKind[row.channel] += row.seconds;
+        if (row.userId === user.userId && row.channel !== 'live') byKind[row.channel] += row.seconds;
       return { ...user, byKind, total: STAT_KINDS.reduce((sum, item) => sum + byKind[item.kind], 0) };
     })
     .sort((a, b) => b.total - a.total);

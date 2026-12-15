@@ -7,6 +7,7 @@ export const mediaChannels = [
   { id: 'video', label: '影视', icon: 'video' },
   { id: 'music', label: '音乐', icon: 'music' },
   { id: 'audiobook', label: '有声书', icon: 'audiobook' },
+  { id: 'live', label: '直播', icon: 'live' },
 ] as const;
 
 export const channelPath = (id: string) => `/media/${id}`;

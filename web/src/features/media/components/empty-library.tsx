@@ -16,7 +16,7 @@ export function EmptyMediaLibrary({
   onCreate: () => void;
   onManage: () => void;
 }) {
-  const label = { video: '影视', music: '音乐', audiobook: '有声书' }[channel];
+  const label = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' }[channel];
   return (
     <section className="media-library-empty" aria-label="媒体库空状态">
       <span className="media-empty-emblem">

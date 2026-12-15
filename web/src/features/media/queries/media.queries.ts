@@ -40,6 +40,12 @@ export function detailQuery(runtime: AppRuntime, id: string) {
   });
 }
 export const useMediaLibraries = () => useQuery(librariesQuery(useRuntime()));
+export function liveChannelsQuery(runtime: AppRuntime, group?: string) {
+  return queryOptions({
+    queryKey: [...scope(runtime), 'live', group ?? ''],
+    queryFn: ({ signal }) => runtime.mediaApi.liveChannels(group ? { group } : undefined, signal),
+  });
+}
 export function catalogQuery(runtime: AppRuntime, channel: MediaChannel, kind: string, params: URLSearchParams) {
   const library = params.get('library') ?? '',
     offset = Math.max(0, Number(params.get('offset')) || 0);

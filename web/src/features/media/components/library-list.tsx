@@ -15,7 +15,7 @@ export interface LibraryListPosition {
   query: string;
   page: number;
 }
-const labels = { video: '影视', music: '音乐', audiobook: '有声书' };
+const labels = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' };
 const icons: Record<string, IconName> = { video: 'video', music: 'music', audiobook: 'audiobook' };
 const count = (library: Library, summary: Summary) =>
   library.kind === 'video'

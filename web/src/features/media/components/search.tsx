@@ -6,7 +6,7 @@ import { MediaScreenError } from './screen-error.tsx';
 import { useScrollMemory } from '../hooks/use-scroll-memory.ts';
 import type { MediaApi, MediaChannel, SearchItem } from '../api/media-api.ts';
 
-const labels = { video: '影视', music: '音乐', audiobook: '有声书' };
+const labels = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' };
 const kinds: Record<string, string> = {
   movie: '电影',
   series: '剧集',

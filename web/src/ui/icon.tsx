@@ -64,6 +64,7 @@ import {
   Heart,
   Star,
   Clapperboard,
+  Tv,
   UserRound,
   Lock,
   LockOpen,
@@ -179,6 +180,7 @@ export const ICONS = {
   video: Clapperboard,
   music: Music,
   audiobook: Headphones,
+  live: Tv,
   'read-aloud': Headphones,
   // reading and appearance
   'text-size': Type,

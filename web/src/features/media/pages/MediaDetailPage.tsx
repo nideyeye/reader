@@ -125,7 +125,7 @@ export function MediaDetailPage() {
       {detail && (
         <DetailContent
           detail={detail}
-          channel={channel}
+          channel={channel === 'live' ? 'video' : channel}
           favorite={favorite.data?.favorite ?? false}
           favoriteBusy={toggleFavorite.isPending}
           onToggleFavorite={() => toggleFavorite.mutate(!favorite.data?.favorite)}

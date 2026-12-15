@@ -12,7 +12,7 @@
  * the two in step and holds every palette to the spec's contrast pairs.
  */
 
-export const channels = ['read', 'video', 'music', 'audio'] as const;
+export const channels = ['read', 'video', 'music', 'audio', 'live'] as const;
 export type ThemeChannel = (typeof channels)[number];
 
 export interface ChannelTokens {
@@ -38,6 +38,7 @@ export interface ThemeTokens {
 
 /** Order of the spec's tables: [fill, soft, text] for read, video, music, audio. */
 type ChannelRows = readonly [
+  readonly [string, string, string],
   readonly [string, string, string],
   readonly [string, string, string],
   readonly [string, string, string],
@@ -95,6 +96,7 @@ export const themes = {
         ['#F6CA97', '#FCF0DD', '#8A5200'],
         ['#EFA9A3', '#FAE4E1', '#A8343E'],
         ['#E6BE9E', '#F7EBDD', '#7A5232'],
+        ['#E29080', '#FAE7E2', '#9C3524'],
       ],
     ),
     dark: palette(
@@ -117,6 +119,7 @@ export const themes = {
         ['#E9AA6E', '#3A2E1E', '#E9AA6E'],
         ['#E58A8A', '#3D2526', '#E58A8A'],
         ['#D9A07F', '#36291F', '#D9A07F'],
+        ['#E07A5F', '#3D2119', '#E07A5F'],
       ],
     ),
   },
@@ -144,6 +147,7 @@ export const themes = {
         ['#9FD2EE', '#E3F2FA', '#1F6F93'],
         ['#B2B8F2', '#ECEEFC', '#4A52B0'],
         ['#90CBD8', '#E0F2F5', '#1F6F7C'],
+        ['#EDA09C', '#FCEAE8', '#A03430'],
       ],
     ),
     dark: palette(
@@ -166,6 +170,7 @@ export const themes = {
         ['#7CC3E8', '#1A3347', '#7CC3E8'],
         ['#9AA3F0', '#25274D', '#9AA3F0'],
         ['#70C1CF', '#17353A', '#70C1CF'],
+        ['#E58A80', '#3D2320', '#E58A80'],
       ],
     ),
   },
@@ -193,6 +198,7 @@ export const themes = {
         ['#A9DB9B', '#EBF6E2', '#3F6E1F'],
         ['#8CD2CF', '#E1F3F2', '#1F6B68'],
         ['#B6D98E', '#F0F5E0', '#5B6B1F'],
+        ['#E29080', '#FAE7E2', '#9C3524'],
       ],
     ),
     dark: palette(
@@ -215,6 +221,7 @@ export const themes = {
         ['#8ED67A', '#243A1E', '#8ED67A'],
         ['#6CCBC6', '#173A38', '#6CCBC6'],
         ['#A6CF72', '#2C3818', '#A6CF72'],
+        ['#E07A5F', '#3D2119', '#E07A5F'],
       ],
     ),
   },
@@ -242,6 +249,7 @@ export const themes = {
         ['#7040ce', '#eee6ff', '#6030b8'],
         ['#b92562', '#ffe5ef', '#a21b53'],
         ['#006b78', '#dff4f5', '#005a65'],
+        ['#c2410c', '#ffe9dd', '#a33607'],
       ],
     ),
     dark: palette(
@@ -264,6 +272,7 @@ export const themes = {
         ['#be9aff', '#2c2340', '#cdb0ff'],
         ['#ff8db8', '#3b2030', '#ffa5c8'],
         ['#60d4df', '#173138', '#80e1e9'],
+        ['#e8896e', '#3d2119', '#ff9d85'],
       ],
     ),
   },
@@ -291,6 +300,7 @@ export const themes = {
         ['#4A4A4A', '#EDEDED', '#4A4A4A'],
         ['#575757', '#EDEDED', '#575757'],
         ['#666666', '#EDEDED', '#666666'],
+        ['#8A3A3A', '#F6E8E8', '#8A3A3A'],
       ],
     ),
     dark: palette(
@@ -313,6 +323,7 @@ export const themes = {
         ['#BDBDBD', '#2A2A2A', '#BDBDBD'],
         ['#ABABAB', '#2A2A2A', '#ABABAB'],
         ['#999999', '#2A2A2A', '#999999'],
+        ['#C98A8A', '#2E2424', '#C98A8A'],
       ],
     ),
   },

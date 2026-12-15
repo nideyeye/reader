@@ -5,7 +5,7 @@ import type { Library, LibraryConfiguration, MediaApi } from '../api/media-api.t
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 
 type Configuration = LibraryConfiguration;
-const kinds = { video: '影视', music: '音乐', audiobook: '有声书' };
+const kinds = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' };
 
 export function MediaLibraryEditor({
   api,

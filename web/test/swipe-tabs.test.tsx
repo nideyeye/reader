@@ -126,6 +126,7 @@ describe('swipeCatalogTarget', () => {
       '/media/music/tracks',
       '/media/audiobook/books',
       '/media/audiobook/narrators',
+      '/media/live',
     ]);
     expect(swipeCatalogTarget('/media/video', '', 'previous')).toBeNull();
     expect(swipeCatalogTarget('/media/music', '', 'next')).toBe('/media/music/artists');
@@ -142,7 +143,9 @@ describe('swipeCatalogTarget', () => {
     expect(swipeCatalogTarget('/media/video', '', 'next', 'channel')).toBe('/media/music/albums');
     expect(swipeCatalogTarget('/media/music/artists', '', 'next', 'channel')).toBe('/media/audiobook/books');
     expect(swipeCatalogTarget('/media/audiobook/books', '', 'previous', 'channel')).toBe('/media/music/albums');
-    expect(swipeCatalogTarget('/media/audiobook/narrators', '', 'next', 'channel')).toBeNull();
+    expect(swipeCatalogTarget('/media/audiobook/narrators', '', 'next', 'channel')).toBe('/media/live');
+    expect(swipeCatalogTarget('/media/live', '', 'next', 'channel')).toBeNull();
+    expect(swipeCatalogTarget('/media/live', '', 'previous', 'channel')).toBe('/media/audiobook/books');
     expect(swipeCatalogTarget('/media/video/series', '', 'previous', 'channel')).toBeNull();
   });
 

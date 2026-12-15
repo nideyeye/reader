@@ -4,7 +4,7 @@ import type { Library, MediaApi, MediaChannel } from '../api/media-api.ts';
 import { newId } from '../../../core/id.ts';
 import { MediaSelect } from './select.tsx';
 
-const labels = { video: '影视', music: '音乐', audiobook: '有声书' };
+const labels = { video: '影视', music: '音乐', audiobook: '有声书', live: '直播' };
 export function MediaLibraryCreate({
   api,
   channel,

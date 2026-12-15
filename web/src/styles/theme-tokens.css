@@ -36,6 +36,9 @@
   --color-ch-audio: #e6be9e;
   --color-ch-audio-soft: #f7ebdd;
   --color-ch-audio-text: #7a5232;
+  --color-ch-live: #e29080;
+  --color-ch-live-soft: #fae7e2;
+  --color-ch-live-text: #9c3524;
   --color-on-ch: #2b1810;
   --color-scrim: rgba(58, 42, 34, 0.4);
 }
@@ -64,6 +67,9 @@
   --color-ch-audio: #d9a07f;
   --color-ch-audio-soft: #36291f;
   --color-ch-audio-text: #d9a07f;
+  --color-ch-live: #e07a5f;
+  --color-ch-live-soft: #3d2119;
+  --color-ch-live-text: #e07a5f;
   --color-on-ch: #1a100c;
   --color-scrim: rgba(0, 0, 0, 0.6);
 }
@@ -93,6 +99,9 @@
     --color-ch-audio: #d9a07f;
     --color-ch-audio-soft: #36291f;
     --color-ch-audio-text: #d9a07f;
+    --color-ch-live: #e07a5f;
+    --color-ch-live-soft: #3d2119;
+    --color-ch-live-text: #e07a5f;
     --color-on-ch: #1a100c;
     --color-scrim: rgba(0, 0, 0, 0.6);
   }
@@ -122,6 +131,9 @@
   --color-ch-audio: #90cbd8;
   --color-ch-audio-soft: #e0f2f5;
   --color-ch-audio-text: #1f6f7c;
+  --color-ch-live: #eda09c;
+  --color-ch-live-soft: #fceae8;
+  --color-ch-live-text: #a03430;
   --color-on-ch: #0f1d36;
   --color-scrim: rgba(31, 50, 80, 0.4);
 }
@@ -150,6 +162,9 @@
   --color-ch-audio: #70c1cf;
   --color-ch-audio-soft: #17353a;
   --color-ch-audio-text: #70c1cf;
+  --color-ch-live: #e58a80;
+  --color-ch-live-soft: #3d2320;
+  --color-ch-live-text: #e58a80;
   --color-on-ch: #0a1220;
   --color-scrim: rgba(0, 0, 0, 0.6);
 }
@@ -178,6 +193,9 @@
   --color-ch-audio: #b6d98e;
   --color-ch-audio-soft: #f0f5e0;
   --color-ch-audio-text: #5b6b1f;
+  --color-ch-live: #e29080;
+  --color-ch-live-soft: #fae7e2;
+  --color-ch-live-text: #9c3524;
   --color-on-ch: #0f2a1e;
   --color-scrim: rgba(27, 51, 41, 0.4);
 }
@@ -206,6 +224,9 @@
   --color-ch-audio: #a6cf72;
   --color-ch-audio-soft: #2c3818;
   --color-ch-audio-text: #a6cf72;
+  --color-ch-live: #e07a5f;
+  --color-ch-live-soft: #3d2119;
+  --color-ch-live-text: #e07a5f;
   --color-on-ch: #07130e;
   --color-scrim: rgba(0, 0, 0, 0.6);
 }
@@ -235,6 +256,9 @@
   --color-ch-audio: #006b78;
   --color-ch-audio-soft: #dff4f5;
   --color-ch-audio-text: #005a65;
+  --color-ch-live: #c2410c;
+  --color-ch-live-soft: #ffe9dd;
+  --color-ch-live-text: #a33607;
 }
 
 [data-theme="glass"][data-mode="dark"] {
@@ -262,6 +286,9 @@
   --color-ch-audio: #60d4df;
   --color-ch-audio-soft: #173138;
   --color-ch-audio-text: #80e1e9;
+  --color-ch-live: #e8896e;
+  --color-ch-live-soft: #3d2119;
+  --color-ch-live-text: #ff9d85;
 }
 
 /* 黑白灰 · 浅色 */
@@ -288,6 +315,9 @@
   --color-ch-audio: #666666;
   --color-ch-audio-soft: #ededed;
   --color-ch-audio-text: #666666;
+  --color-ch-live: #8a3a3a;
+  --color-ch-live-soft: #f6e8e8;
+  --color-ch-live-text: #8a3a3a;
   --color-on-ch: #ffffff;
   --color-scrim: rgba(26, 26, 26, 0.4);
 }
@@ -316,6 +346,9 @@
   --color-ch-audio: #999999;
   --color-ch-audio-soft: #2a2a2a;
   --color-ch-audio-text: #999999;
+  --color-ch-live: #c98a8a;
+  --color-ch-live-soft: #2e2424;
+  --color-ch-live-text: #c98a8a;
   --color-on-ch: #121212;
   --color-scrim: rgba(0, 0, 0, 0.6);
 }

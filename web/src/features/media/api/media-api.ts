@@ -1,6 +1,6 @@
 import { statsParams, type ReaderApi, type TimeStatsQuery } from '../../../api/client.ts';
 
-export type MediaChannel = 'video' | 'music' | 'audiobook';
+export type MediaChannel = 'video' | 'music' | 'audiobook' | 'live';
 export interface Library {
   id: string;
   name: string;
@@ -106,6 +106,31 @@ export interface Playback {
   end: number | null;
   revision: number;
   playbackMode?: 'auto' | 'direct' | 'proxy';
+  live?: true;
+}
+export interface LiveChannel {
+  id: string;
+  sourceId: string;
+  name: string;
+  group: string;
+  logo: string | null;
+  responseMs: number | null;
+}
+export interface LiveSource {
+  id: string;
+  name: string;
+  url: string;
+  access: 'all' | 'restricted';
+  channelCount: number;
+  lastRefreshAt: number | null;
+  lastRefreshOk: boolean | null;
+  lastRefreshError: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface LiveChannelsResult {
+  items: LiveChannel[];
+  groups: string[];
 }
 export interface Progress {
   position: number;
@@ -242,6 +267,37 @@ export class MediaApi {
   }
   playback(partId: string, signal?: AbortSignal) {
     return this.request<Playback>('playback', 'POST', { partId }, signal);
+  }
+  liveChannels(query?: { sourceId?: string; group?: string }, signal?: AbortSignal) {
+    const params = new URLSearchParams();
+    if (query?.sourceId) params.set('sourceId', query.sourceId);
+    if (query?.group) params.set('group', query.group);
+    const qs = params.toString();
+    return this.request<LiveChannelsResult>(`live/channels${qs ? `?${qs}` : ''}`, 'GET', undefined, signal);
+  }
+  livePlay(channelId: string, signal?: AbortSignal) {
+    return this.request<Playback>('live/play', 'POST', { channelId }, signal);
+  }
+  liveSources(signal?: AbortSignal) {
+    return this.request<{ items: LiveSource[] }>('live/sources', 'GET', undefined, signal);
+  }
+  liveSourceCreate(input: { name: string; url: string; access: 'all' | 'restricted' }) {
+    return this.request<LiveSource>('live/sources', 'POST', input);
+  }
+  liveSourceUpdate(id: string, patch: { name?: string; url?: string }) {
+    return this.request<LiveSource>(`live/sources/${encodeURIComponent(id)}`, 'PATCH', patch);
+  }
+  liveSourceRemove(id: string) {
+    return this.request<void>(`live/sources/${encodeURIComponent(id)}`, 'DELETE');
+  }
+  liveSourceAccess(id: string, access: 'all' | 'restricted', userIds: string[]) {
+    return this.request<{ ok: true }>(`live/sources/${encodeURIComponent(id)}/access`, 'PUT', { access, userIds });
+  }
+  liveSourceRefresh(id: string) {
+    return this.request<{ state: string; channelCount: number }>(
+      `live/sources/${encodeURIComponent(id)}/refresh`,
+      'POST',
+    );
   }
   nativePlan(session: Playback) {
     return { ...session, ...this.nativeCredentials() };

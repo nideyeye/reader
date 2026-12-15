@@ -175,6 +175,9 @@
   .app-nav-subitem[data-channel="audiobook"] i {
     background: var(--color-ch-audio);
   }
+  .app-nav-subitem[data-channel="live"] i {
+    background: var(--color-ch-live);
+  }
   .app-nav-subitem[aria-current="page"] {
     background: var(--color-surface-2);
     color: var(--nav-ink);

@@ -17,7 +17,7 @@ import { useMediaEnabled } from '../shared/stores/features.ts';
  */
 export type NavMode = 'hidden' | 'top' | 'push';
 
-const mediaTop = /^\/media\/(video|music|audiobook)(?:\/([^/]+))?$/;
+const mediaTop = /^\/media\/(video|music|audiobook|live)(?:\/([^/]+))?$/;
 // 演播者 (audiobook/narrators) is not here: it is the channel's second catalog tab, a
 // sibling of 有声书, so it keeps the bar. A narrator's own page is deeper and pushes.
 const pushed = new Set(['favorites', 'queue', 'settings', 'history', 'folders', 'player']);
@@ -49,7 +49,7 @@ export function AppNav({ mode }: { mode: Exclude<NavMode, 'hidden'> }) {
   const runtime = useRuntime();
   const media = useMediaEnabled();
   const user = useAuthStore((state) => state.verifiedUser ?? state.session?.user ?? null);
-  const channel = /^\/media\/(video|music|audiobook)/.exec(pathname)?.[1];
+  const channel = /^\/media\/(video|music|audiobook|live)/.exec(pathname)?.[1];
   const name = user?.displayName || user?.username || '';
   const sync = useSyncStore((state) => state.status.state);
   const navigate = useNavigate();
