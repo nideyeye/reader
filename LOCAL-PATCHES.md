@@ -203,7 +203,7 @@ git push --force-with-lease origin local-patches
      当成会话失效，一秒钟踢人回登录页。
      设计与威胁分析见 `docs/two-step-verification.md`。
 
-8. `feat(media): live tv channel`（直播频道，2026-12-15 上线 `reader-patched:20261215-4`）
+8. `feat(media): live tv channel`（直播频道，2026-12-15 上线，当前镜像 `reader-patched:20261215-5`）
    影音区第四频道「直播」，配置与样式对齐媒体库管理，仅 web（Android 属上游自建）：
    - 服务端：media.db 增量表 `live_sources/live_source_users/live_channels/live_sessions`；
      容错 m3u 解析（坏行、畸形 `%`、纯文本清单）；直播源 CRUD / 访问权限 / 刷新 / 频道列表 /
@@ -215,6 +215,10 @@ git push --force-with-lease origin local-patches
      （新建预填 best-fan `cn_all.m3u8`，编辑/权限/删除/立即刷新/状态卡）。播放引擎能力三级降级：
      MSE→hls.js（独立按需 chunk）、原生 HLS→`video.src`、都没有→错误卡（浏览/管理零 MSE 依赖）；
      自动播放被拒→静音重试→「点击播放」浮层；起播 10s 超时错误卡；hls.js 网络/媒质错误各限重试 2 次。
+   - 新增入口并入「新建媒体库」表单（`5a95b34`）：内容类型选「直播」时接入方式变为「URL 地址」，
+     填名称与 m3u/m3u8 订阅地址后「创建并刷新」，不再有单独的「新建直播源」页面；默认预填
+     jsDelivr 镜像地址（阿里云无法直连 raw.githubusercontent.com）；直播源同时展示在共用媒体库
+     管理列表里（可编辑/权限/立即刷新/删除）。
    - 实测：best-fan `cn_all.m3u8` 473 频道、刷新 713ms；抽测 10 频道 5 通/2 跳转/3 超时，仅 1 个给
      CORS 头、462/473 为 http——故播放主路径是服务端代理而非浏览器直连。
    - 测试：服务端直播 35 项、Web 直播相关 39 项；全量相对基线无新增失败（预存环境失败未修）。
