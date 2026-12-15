@@ -5,7 +5,11 @@ Artplayer.CONTEXTMENU = false;
 Artplayer.REMOVE_SRC_WHEN_DESTROY = false;
 Artplayer.DBCLICK_FULLSCREEN = false;
 
-export function enhanceVideo(video: HTMLVideoElement, onToggle: () => void) {
+export function enhanceVideo(
+  video: HTMLVideoElement,
+  onToggle: () => void,
+  options: { isLive?: boolean } = {},
+) {
   const parent = video.parentElement;
   if (!parent) return null;
   const className = video.className;
@@ -32,6 +36,8 @@ export function enhanceVideo(video: HTMLVideoElement, onToggle: () => void) {
       fullscreenWeb: false,
       subtitle: { url: '' },
       contextmenu: [],
+      // 直播没有时长：隐藏进度条（Artplayer 自带 LIVE 形态）。
+      isLive: options.isLive ?? false,
     });
     video.volume = volume;
     const locked = () => host.closest('.media-player')?.hasAttribute('data-locked');

@@ -211,6 +211,20 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
     },
     () => player.playbackRate ?? 1,
   );
+  const live = useSyncExternalStore(
+    (notify) => {
+      player.addEventListener('change', notify);
+      return () => player.removeEventListener('change', notify);
+    },
+    () => player.isLive,
+  );
+  const clickToPlay = useSyncExternalStore(
+    (notify) => {
+      player.addEventListener('change', notify);
+      return () => player.removeEventListener('change', notify);
+    },
+    () => player.clickToPlay,
+  );
   const [tool, setTool] = useState<Tool | null>(null),
     [detail, setDetail] = useState<Detail | null>(null),
     [plot, setPlot] = useState(''),
@@ -353,18 +367,22 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
             选集
           </button>
         )}
-        <button onClick={() => open('subtitles')}>
-          <Icon name="subtitles" size={20} />
-          字幕
-        </button>
-        <button onClick={() => open('tracks')}>
-          <Icon name="audio-track" size={20} />
-          音轨
-        </button>
-        <button onClick={() => open('versions')}>
-          <Icon name="versions" size={20} />
-          版本
-        </button>
+        {!live && (
+          <>
+            <button onClick={() => open('subtitles')}>
+              <Icon name="subtitles" size={20} />
+              字幕
+            </button>
+            <button onClick={() => open('tracks')}>
+              <Icon name="audio-track" size={20} />
+              音轨
+            </button>
+            <button onClick={() => open('versions')}>
+              <Icon name="versions" size={20} />
+              版本
+            </button>
+          </>
+        )}
         {player.isWebVideo && (
           <button aria-label="横屏全屏播放" onClick={() => void toggleFullscreen()}>
             <Icon name="fullscreen" size={20} />
@@ -376,6 +394,12 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           更多
         </button>
       </div>
+      {clickToPlay && (
+        <button type="button" className="media-video-caption" onClick={() => player.retryLive()}>
+          <strong>点击播放</strong>
+          <small>浏览器拦截了自动播放，点一下开始。</small>
+        </button>
+      )}
       {fullscreen && (
         <div className="media-video-landscape" data-locked={locked ? 'true' : undefined}>
           {locked ? (

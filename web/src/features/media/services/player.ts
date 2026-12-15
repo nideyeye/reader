@@ -6,6 +6,7 @@ import { Icon } from '../../../ui/icon.tsx';
 import { MediaApi } from '../api/media-api.ts';
 import type { Part, Playback, Progress } from '../api/media-api.ts';
 import { PlaybackLease } from './playback-lease.ts';
+import { detectLiveEngine } from './live-engine.ts';
 import { SubtitleControls } from '../components/subtitles.ts';
 import { AudioTrackControls } from '../components/audio-tracks.ts';
 import { NativeAudio } from './native-audio.ts';
@@ -22,17 +23,29 @@ export class MediaPlayer extends EventTarget {
   readonly videoControlsHost = document.createElement('div');
   private readonly videoWorkspace = document.createElement('div');
   private customVideoControls = false;
-  private webVideo: { destroy?: () => void } | null = null;
+  private webVideo: { destroy: () => void } | null = null;
+  private webVideoLive = false;
   private webVideoLoading: Promise<void> | null = null;
-  private ensureWebVideo() {
-    return (this.webVideoLoading ??= import('../components/web-video.ts')
+  /** hls.js 实例按需加载；类型用 import() 查询避免运行时 import。 */
+  private hls: import('hls.js').default | null = null;
+  clickToPlay = false;
+  private ensureWebVideo(isLive = false) {
+    if (this.webVideo && this.webVideoLive !== isLive) {
+      // 会话在直播与点播之间切换时重建增强器（isLive 决定 Artplayer 形态）。
+      this.webVideo.destroy();
+      this.webVideo = null;
+      this.webVideoLoading = null;
+    }
+    this.webVideoLoading ??= import('../components/web-video.ts')
       .then(({ enhanceVideo }) => {
-        this.webVideo = enhanceVideo(this.video, () => this.toggle());
+        this.webVideoLive = isLive;
+        this.webVideo = enhanceVideo(this.video, () => this.toggle(), { isLive });
       })
       .catch(() => {
         this.webVideoLoading = null;
         this.video.controls = true;
-      }));
+      });
+    return this.webVideoLoading;
   }
   private readonly mini = document.createElement('div');
   private readonly miniTitle = document.createElement('button');
@@ -522,6 +535,7 @@ export class MediaPlayer extends EventTarget {
           this.clearStartupTimer();
           this.loadingStatus = '';
           this.error = '';
+          this.clickToPlay = false;
           this.changed();
           console.info('[media-playback]', {
             stage: 'playing',
@@ -538,7 +552,8 @@ export class MediaPlayer extends EventTarget {
       });
       media.addEventListener('loadedmetadata', () => {
         if (media === this.media && this.session) {
-          media.currentTime = this.session.position;
+          // 直播没有可seek的进度位置，跳过恢复定位。
+          if (!this.session.live) media.currentTime = this.session.position;
           this.ready = true;
           this.updateMiniProgress();
         }
@@ -689,6 +704,9 @@ export class MediaPlayer extends EventTarget {
   }
   get currentItemId() {
     return this.session?.itemId || '';
+  }
+  get isLive() {
+    return !!this.session?.live;
   }
   get currentPartId() {
     return this.session?.partId || '';
@@ -991,11 +1009,123 @@ export class MediaPlayer extends EventTarget {
       this.beginWebPlayback(generation);
     }
   }
+  /** 直播：不走队列/进度/续播机制，引擎按能力三级降级（MSE→原生 HLS→错误卡）。 */
+  async playLive(session: Playback, title: string): Promise<void> {
+    const generation = ++this.generation;
+    this.pause();
+    await this.flush();
+    if (generation !== this.generation) return;
+    this.destroyHls();
+    this.restoreNative = false;
+    this.lease?.stop();
+    this.lease = null;
+    this.queue = [];
+    this.queueIndex = 0;
+    this.shuffleTrail = [];
+    this.session = session;
+    this.sequence = 0;
+    this.finishedSession = '';
+    this.ready = false;
+    this.completed = false;
+    this.title = title;
+    this.error = '';
+    this.clickToPlay = false;
+    this.active = true;
+    this.playbackBlocked = false;
+    this.proxyFallback = false;
+    this.corsRetry = false;
+    this.startupAt = performance.now();
+    this.loadingStatus = '正在连接直播源…';
+    this.allowAutomaticFallback = false;
+    if (this.nativeActive) this.native?.command('stop');
+    this.nativeActive = false;
+    this.nativeControls.hidden = true;
+    await this.ensureWebVideo(true);
+    this.media = this.video;
+    this.media.crossOrigin = 'anonymous';
+    (this.media as HTMLMediaElement & { referrerPolicy?: string }).referrerPolicy = 'no-referrer';
+    this.audio.hidden = true;
+    this.video.hidden = false;
+    this.element.hidden = !this.visible;
+    this.subtitles.clear();
+    this.audioTracks.clear();
+    this.support = '直播流经服务器代理转发。';
+    this.dispatchEvent(new Event('open-controls'));
+    this.changed();
+    const engine = await detectLiveEngine(this.media as HTMLVideoElement);
+    if (generation !== this.generation) return;
+    if (engine === 'none') {
+      this.loadingStatus = '';
+      this.error = '当前浏览器内核不支持网页直播播放';
+      this.changed();
+      return;
+    }
+    if (engine === 'native') this.media.src = this.api.streamUrl(session);
+    else {
+      const { default: Hls } = await import('hls.js');
+      this.destroyHls();
+      const instance = new Hls({ backBufferLength: 30 });
+      instance.loadSource(this.api.streamUrl(session));
+      instance.attachMedia(this.media as HTMLVideoElement);
+      instance.on(Hls.Events.ERROR, (_event, data) => {
+        if (generation !== this.generation) return;
+        if (!data.fatal) return;
+        // 网络抖动先自愈；两档恢复都失败才交给错误卡。
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) instance.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) instance.recoverMediaError();
+        else {
+          this.clearStartupTimer();
+          this.loadingStatus = '';
+          this.error = '直播源暂时不可用，请换台重试。';
+          this.changed();
+        }
+      });
+      this.hls = instance;
+    }
+    this.beginLivePlayback(generation);
+  }
+  private beginLivePlayback(generation: number) {
+    // 直播起播 10 秒兜底：死链不卡界面，直接错误卡换台。
+    this.clearStartupTimer();
+    this.startupTimer = setTimeout(() => {
+      if (generation !== this.generation || !this.active) return;
+      this.media.pause();
+      this.loadingStatus = '';
+      this.error = '直播源暂时不可用，请换台重试。';
+      this.changed();
+    }, 10000);
+    const attempt = ++this.sourceAttempt;
+    void this.media.play().catch(async (error: { name?: string }) => {
+      if (generation !== this.generation || attempt !== this.sourceAttempt) return;
+      if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+        // 精简浏览器普遍禁有声自动播放：先静音重试，仍拒则交给「点击播放」浮层。
+        this.media.muted = true;
+        try {
+          await this.media.play();
+          return;
+        } catch {
+          if (generation !== this.generation) return;
+        }
+      }
+      this.clearStartupTimer();
+      this.loadingStatus = '';
+      this.clickToPlay = false;
+      this.error = '直播源暂时不可用，请换台重试。';
+      this.changed();
+    });
+  }
+  /** 「点击播放」浮层入口：恢复有声重试起播。 */
+  retryLive() {
+    this.clickToPlay = false;
+    this.media.muted = false;
+    this.beginLivePlayback(this.generation);
+  }
   private async finished() {
     const session = this.session,
       generation = this.generation,
       intent = this.resumeIntent;
     if (!session || this.finishedSession === session.id) return;
+    if (session.live) return;
     this.finishedSession = session.id;
     this.completed = true;
     await this.flush(true);
@@ -1034,6 +1164,7 @@ export class MediaPlayer extends EventTarget {
   }
   async flush(completed = false): Promise<void> {
     if (this.nativeActive) return; // The service owns both the revision and background persistence.
+    if (this.session?.live) return; // 直播无进度概念，不写进度/票据续期。
     const currentTime = this.nativeActive ? this.native!.state.position : this.media.currentTime;
     const session = this.session;
     if (!session || !this.ready || this.playbackBlocked || !Number.isFinite(currentTime)) return;
@@ -1214,6 +1345,10 @@ export class MediaPlayer extends EventTarget {
     }
     this.changed();
   }
+  private destroyHls() {
+    this.hls?.destroy();
+    this.hls = null;
+  }
   async stop() {
     this.restoreNative = false;
     ++this.generation;
@@ -1222,6 +1357,8 @@ export class MediaPlayer extends EventTarget {
     this.error = '';
     this.pause();
     const pending = this.flush();
+    this.destroyHls();
+    this.clickToPlay = false;
     this.native?.command('stop');
     this.nativeActive = false;
     this.nativeControls.hidden = true;
