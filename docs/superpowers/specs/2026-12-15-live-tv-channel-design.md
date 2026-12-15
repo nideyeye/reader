@@ -60,7 +60,18 @@
 
 - 导航/频道/路由/颜色同 v1：`mediaChannels` 加 `{ id:'live', label:'直播', icon:'live' }`，`MediaChannel` 联合类型、`useMediaChannel`、`AppNav` 正则、各处 `channels` 数组同步；`ICONS` 加 `live: Tv`；4 个主题块加 `--color-ch-live/-soft/-text`（红橙系）；routes 加 `live` 索引重定向；新页面进 `lazy-pages.tsx`。
 - **直播页**：复用 `MediaPageFrame` + 分类标签（分组），频道磁贴用现有卡片样式（台标 + 台名，`response_ms` 升序排序）；台标 `<img refererPolicy="no-referrer">`，加载失败降级为首字磁贴。
-- **播放**：hls.js（web 唯一新依赖，跟随 player.ts 的 lazy-load 模式）挂现有 `<video>`；播放一律走服务端代理地址。hls.js 容错：网络错误自动重试（限次）、fatal 错误→错误卡（原因 + 重试 + 换台）。直播隐藏进度条、字幕/音轨抽屉；`live:true` 会话跳过进度保存、资产探测、renew、background-grants。
+- **播放**：hls.js（web 唯一新依赖，跟随 player.ts 的 lazy-load 模式）挂现有 `<video>`；播放一律走服务端代理地址。hls.js 容错：网络错误自动重试（限次）、fatal 错误→错误卡（原因 + 重试 + 换台）。直播隐藏进度条、字幕/音轨抽屉；`live:true` 会话跳过进度保存、资产探测、renew、background-grants。**10 秒无起播超时 → 错误卡提示换台**（死链不卡住界面）。
+
+## 浏览器兼容（现场存在精简版/老版本内核）
+
+- **基线 = 应用现有构建目标 `es2020`**（`web/vite.config.ts` target）。直播功能不引入超出该基线的平台能力；应用本身跑不起来的浏览器不在范围内（直播不把应用基线拉低，也不为其单独优化）。
+- **播放引擎三级选择，一律 feature-detect、不做 UA 嗅探**：
+  1. `Hls.isSupported()`（MSE 可用）→ hls.js 播代理清单。有 MSE 的精简版/老 Chromium 内核都落在这级。
+  2. 否则 `video.canPlayType('application/vnd.apple.mpegurl')` → 原生 HLS 直接把代理清单 URL 喂给 `<video>`（iOS Safari 等）。
+  3. 都没有 → 错误卡「当前浏览器内核不支持网页直播播放」。**频道浏览、分组切换、直播源管理页零 MSE 依赖**——浏览与管理这条主流程在任何能跑应用的浏览器上完整可用，只有"播放"这一步降级。
+- **hls.js 版本**：选 1.x 里对新内核兼容最好的稳定版，版本锁定并在构建产物里确认；hls.js 自带 MSE 检测，`isSupported()` 为假时绝不加载引擎（老内核少拉一个大包）。
+- **自动播放被拒**（精简版浏览器普遍禁有声自动播放）：`play()` reject → 先试静音自动播放 → 仍拒则显示「点击播放」浮层（现有 toolkit 组件），任何内核都有出路。
+- **API 卫生**：新代码禁用超出基线的 API 与 CSS——`:has()`、container queries、`Array.at`/`Object.hasOwn`/`AbortSignal.timeout`、WebCodecs、ManagedMediaSource 一律不用（构建器只转语法不补 API）；组件与图标全走现有 toolkit；`:hover` 媒体查询规则照旧。
 - **管理**：`MediaLibrariesPage` 在 `channel==='live'` 时渲染「直播源管理」，同一套 `manager.css` 卡片/空状态/新建；编辑器字段为 名称 + 订阅 URL（默认值预填 best-fan `cn_all.m3u8` raw 地址）；访问权限页照搬 `permissions.tsx`；状态卡 = 最近刷新时间 / 频道数 / 失败原因 +「立即刷新」。
 
 **降级阶梯（主流程 = 贴 URL → 看到频道 → 点开能播）**
@@ -69,8 +80,9 @@
 |---|---|
 | http 源 + https 部署 | 代理路径天然无感 |
 | 无 CORS 头的源 | 同上 |
-| 上游死链/超时 | 错误卡（`LIVE_UPSTREAM_UNAVAILABLE`）+ 重试 + 换台 |
+| 上游死链/超时 | 错误卡（`LIVE_UPSTREAM_UNAVAILABLE`）+ 重试 + 换台；10 秒无起播同样触发 |
 | 非 HLS 直链 | 错误卡（`LIVE_UNSUPPORTED_SOURCE`） |
+| 无 MSE 且无原生 HLS 的内核 | 错误卡「内核不支持」，浏览/管理不受影响 |
 | 清单刷新失败 | 保留上次成功频道，状态卡报错 |
 | 台标加载失败 | 首字磁贴 |
 | 影音模块关闭 | 现有未启用提示（live 无独立开关） |
@@ -84,5 +96,5 @@
 ## 测试
 
 - server：清单改写 fixture（绝对/相对 URI、query 保留、HMAC 验签、scheme 白名单、坏行容错）、seg 防开放代理、上游 302 跟随、`LIVE_*` 错误码、`onSend` 分发、合成 Playback 含 web player 依赖的全部必填键、增量迁移。
-- web：直播页渲染/分组切换/点击跳转、播放错误卡降级、台标降级、直播源编辑器（URL 必填、保存后重读）、`media-shell.test` 加 live 路径、token 对比度（现有测试自动覆盖）。
+- web：直播页渲染/分组切换/点击跳转、**播放引擎三级选择的判定测试**（stub `Hls.isSupported`/`canPlayType` 三种组合 → hls.js / 原生 src / 不支持卡）、播放错误卡降级、台标降级、直播源编辑器（URL 必填、保存后重读）、`media-shell.test` 加 live 路径、token 对比度（现有测试自动覆盖）。
 - `ui:review` 场景后补。
