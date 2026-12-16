@@ -98,6 +98,35 @@ describe('LiveManager', () => {
     expect(onRefresh).toHaveBeenCalledWith(broken);
   });
 
+  it('只有刷新中的卡片显示刷新中，其余卡仍可各自刷新', async () => {
+    const onRefresh = vi.fn();
+    await act(async () =>
+      render(
+        <LiveManager
+          sources={[healthy, broken]}
+          busy={false}
+          refreshingIds={new Set(['s1'])}
+          onCreate={vi.fn()}
+          onEdit={vi.fn()}
+          onPermissions={vi.fn()}
+          onRefresh={onRefresh}
+          onRemove={vi.fn()}
+        />,
+        root,
+      ),
+    );
+    const buttons = [...root.querySelectorAll('button')].filter((node) =>
+      /立即刷新|刷新中…/.test(node.textContent ?? ''),
+    );
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]!.textContent).toContain('刷新中…');
+    expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(buttons[1]!.textContent).toContain('立即刷新');
+    expect((buttons[1] as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => buttons[1]!.click());
+    expect(onRefresh).toHaveBeenCalledWith(broken);
+  });
+
   it('删除需要确认', async () => {
     const onRemove = vi.fn();
     await act(async () =>

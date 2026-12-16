@@ -11,7 +11,7 @@ import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx'
 import { MediaLibraryList } from '../components/library-list.tsx';
 import { MediaLibraryCreate } from '../components/library-create.tsx';
 import { MediaScanSettings } from '../components/scan-settings.tsx';
-import { LiveManager } from '../components/live-manager.tsx';
+import { LiveManager, LiveSourceCard } from '../components/live-manager.tsx';
 import type { Library, LiveSource, MediaChannel, ScanJob } from '../api/media-api.ts';
 
 const channels: MediaChannel[] = ['video', 'music', 'audiobook', 'live'];
@@ -24,13 +24,14 @@ function LiveSourcesWorkspace({ fromMine, channel }: { fromMine: boolean; channe
   const runtime = useRuntime();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState('');
   const query = useQuery(liveSourcesQuery(runtime));
   const back = fromMine ? '/me' : `/media/${channel}`;
   const act = async (id: string, action: () => Promise<unknown>, fallback: string) => {
-    if (busyId) return;
-    setBusyId(id);
+    // 每个源各自单飞：刷新 A 时不拦住 B，但同一源不重复提交。
+    if (busyIds.has(id)) return;
+    setBusyIds((prev) => new Set(prev).add(id));
     setActionError('');
     try {
       await action();
@@ -39,7 +40,11 @@ function LiveSourcesWorkspace({ fromMine, channel }: { fromMine: boolean; channe
     } finally {
       // 失败也要重读：刷新失败会把原因写进源的 last_refresh_*，卡片要显示最新状态。
       await queryClient.invalidateQueries({ queryKey: ['media'] });
-      setBusyId(null);
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
   const sources = query.data?.items ?? [];
@@ -62,7 +67,8 @@ function LiveSourcesWorkspace({ fromMine, channel }: { fromMine: boolean; channe
       {ready && (
         <LiveManager
           sources={sources}
-          busy={busyId !== null}
+          busy={busyIds.size > 0}
+          refreshingIds={busyIds}
           onCreate={() => navigate(`/media/${channel}/settings/libraries/new`)}
           onEdit={(source: LiveSource) =>
             navigate(`/media/${channel}/settings/libraries/${encodeURIComponent(source.id)}/edit`)
@@ -92,7 +98,7 @@ export function MediaLibrariesPage() {
   const role = useAuthStore((state) => state.verifiedUser?.role);
   const queryClient = useQueryClient();
   const [position, setPosition] = useState({ query: '', page: 0 });
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState('');
   const query = useQuery(librariesQuery(runtime));
   const liveQuery = useQuery(liveSourcesQuery(runtime));
@@ -115,16 +121,21 @@ export function MediaLibrariesPage() {
     });
   // Progress is shown on the library's own card, so starting or cancelling stays on this page.
   const act = async (id: string, action: () => Promise<unknown>, fallback: string) => {
-    if (busyId) return;
-    setBusyId(id);
+    if (busyIds.has(id)) return;
+    setBusyIds((prev) => new Set(prev).add(id));
     setActionError('');
     try {
       await action();
-      await queryClient.invalidateQueries({ queryKey: ['media'] });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : fallback);
     } finally {
-      setBusyId(null);
+      // 失败也要重读：直播刷新失败会把原因写进 last_refresh_*，卡片要显示最新状态。
+      await queryClient.invalidateQueries({ queryKey: ['media'] });
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
   const scan = (id: string) =>
@@ -142,6 +153,25 @@ export function MediaLibrariesPage() {
     );
   const create = () => navigate(`/media/${channel}/settings/libraries/new`);
   const ready = !query.isPending && !query.error;
+  // 直播源是媒体库的一部分：与媒体库共用同一条管理条和同一张列表。
+  const liveRows = liveSources.map((source) => (
+    <LiveSourceCard
+      key={source.id}
+      source={source}
+      busy={busyIds.size > 0}
+      refreshing={busyIds.has(source.id)}
+      onEdit={(source) => navigate(`/media/live/settings/libraries/${encodeURIComponent(source.id)}/edit`)}
+      onPermissions={(source) =>
+        navigate(`/media/live/settings/libraries/${encodeURIComponent(source.id)}/permissions`)
+      }
+      onRefresh={(source) =>
+        void act(source.id, () => runtime.mediaApi.liveSourceRefresh(source.id), '刷新失败，请稍后重试。')
+      }
+      onRemove={(source) =>
+        void act(source.id, () => runtime.mediaApi.liveSourceRemove(source.id), '删除失败，请稍后重试。')
+      }
+    />
+  ));
   return (
     <MediaPageFrame
       className="media-manager-workspace"
@@ -157,20 +187,35 @@ export function MediaLibrariesPage() {
           void query.refetch();
         }}
       />
-      {ready && libraries.length > 0 && (
+      {(libraries.length > 0 || liveSources.length > 0) && (
         <div className="media-manager-bar">
-          <span>{libraries.length} 个媒体库</span>
-          <button
-            type="button"
-            onClick={() =>
-              navigate(`/media/${channel}/settings/tasks`, {
-                state: { returnTo: `/media/${channel}/settings/libraries` },
-              })
-            }
-          >
-            <Icon name="refresh" size={16} />
-            扫描与刮削
-          </button>
+          <span>
+            {[
+              libraries.length > 0 ? `${libraries.length} 个媒体库` : '',
+              liveSources.length > 0 ? `${liveSources.length} 个直播源` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          {libraries.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/media/${channel}/settings/tasks`, {
+                  state: { returnTo: `/media/${channel}/settings/libraries` },
+                })
+              }
+            >
+              <Icon name="refresh" size={16} />
+              扫描与刮削
+            </button>
+          )}
+          {liveSources.length > 0 && (
+            <button type="button" onClick={() => navigate('/media/live/settings/libraries/new')}>
+              <Icon name="plus" size={16} />
+              新建直播源
+            </button>
+          )}
           <button type="button" className="media-primary" onClick={create}>
             <Icon name="plus" size={16} />
             新建媒体库
@@ -183,7 +228,7 @@ export function MediaLibrariesPage() {
             <MediaLibraryList
               api={runtime.mediaApi}
               libraries={libraries}
-              busy={busyId !== null}
+              busy={busyIds.size > 0}
               position={position}
               onPosition={setPosition}
               onEdit={(library: Library) =>
@@ -200,9 +245,14 @@ export function MediaLibrariesPage() {
                 void cancel(job);
               }}
               onDetails={(library) => tasks(library.id)}
-            />
+            >
+              {liveRows}
+            </MediaLibraryList>
           )}
-          {ready && libraries.length === 0 && (
+          {ready && libraries.length === 0 && liveSources.length > 0 && (
+            <div className="media-library-list">{liveRows}</div>
+          )}
+          {ready && libraries.length === 0 && liveSources.length === 0 && !liveQuery.isPending && (
             <section className="media-library-empty" aria-label="媒体库空状态">
               <span className="media-empty-emblem">
                 <Icon name="folder-browse" size={32} />
@@ -214,25 +264,6 @@ export function MediaLibrariesPage() {
                 新建媒体库
               </button>
             </section>
-          )}
-          {liveSources.length > 0 && (
-            <LiveManager
-              sources={liveSources}
-              busy={busyId !== null}
-              onCreate={() => navigate('/media/live/settings/libraries/new')}
-              onEdit={(source: LiveSource) =>
-                navigate(`/media/live/settings/libraries/${encodeURIComponent(source.id)}/edit`)
-              }
-              onPermissions={(source: LiveSource) =>
-                navigate(`/media/live/settings/libraries/${encodeURIComponent(source.id)}/permissions`)
-              }
-              onRefresh={(source) =>
-                void act(source.id, () => runtime.mediaApi.liveSourceRefresh(source.id), '刷新失败，请稍后重试。')
-              }
-              onRemove={(source) =>
-                void act(source.id, () => runtime.mediaApi.liveSourceRemove(source.id), '删除失败，请稍后重试。')
-              }
-            />
           )}
         </div>
         <MediaScanSettings api={runtime.mediaApi} />

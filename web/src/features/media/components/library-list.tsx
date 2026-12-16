@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../../ui/icon.tsx';
 import { ActionMenu } from '../../../ui/action-menu.tsx';
 import type { Library, MediaApi, ScanJob } from '../api/media-api.ts';
@@ -124,6 +124,7 @@ export function MediaLibraryList({
   jobs,
   onCancel,
   onDetails,
+  children,
 }: {
   api: MediaApi;
   libraries: Library[];
@@ -138,6 +139,8 @@ export function MediaLibraryList({
   jobs?: ScanJob[];
   onCancel?: (job: ScanJob) => void;
   onDetails?: (library: Library) => void;
+  /** Extra rows (live sources) rendered in the same list, after the libraries. */
+  children?: ReactNode;
 }) {
   const latest = new Map((jobs ?? []).filter((job) => job.libraryId).map((job) => [job.libraryId!, job]));
   const [summaries, setSummaries] = useState<Summary[]>([]),
@@ -262,6 +265,7 @@ export function MediaLibraryList({
             </div>
           );
         })}
+        {children}
       </div>
       {!filtered.length && !!libraries.length && (
         <p className="media-manager-note">
