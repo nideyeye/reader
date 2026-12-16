@@ -320,8 +320,36 @@ test('members cannot reach admin endpoints', async () => {
   }
 });
 
-test('per-user state is isolated', async () => {
+test('PUT progress keeps stored client_id and device_seq when fields absent', async () => {
   const owner = await login('owner');
+  const book = ctx.db.get<{ id: string }>('SELECT id FROM books')!;
+  const first = await app.inject({
+    method: 'PUT',
+    url: `/api/v1/sync/progress/${book.id}`,
+    headers: auth(owner.token),
+    payload: { locator: 'ch1', percentage: 0.8, chapterTitle: 'one', device: 'a', updatedAt: 1000, clientId: 'c1', seq: 7 },
+  });
+  assert.equal(first.statusCode, 200, first.body);
+  const second = await app.inject({
+    method: 'PUT',
+    url: `/api/v1/sync/progress/${book.id}`,
+    headers: auth(owner.token),
+    payload: { locator: 'ch2', percentage: 0.85, chapterTitle: 'two', device: 'a', updatedAt: 2000 },
+  });
+  assert.equal(second.statusCode, 200, second.body);
+  const row = ctx.db.get<{ client_id: string; device_seq: number }>(
+    'SELECT client_id, device_seq FROM reading_progress WHERE user_id = ? AND book_id = ?',
+    owner.userId,
+    book.id,
+  );
+  assert.equal(row!.client_id, 'c1');
+  assert.equal(row!.device_seq, 7);
+  // Remove the row so later tests start pristine: a leftover 0.8 position would
+  // gate their smaller percentage writes (content causality, not test ordering).
+  ctx.db.run('DELETE FROM reading_progress WHERE user_id = ? AND book_id = ?', owner.userId, book.id);
+});
+
+test('per-user state is isolated', async () => {  const owner = await login('owner');
   const member = await login('family');
   const book = ctx.db.get<{ id: string }>('SELECT id FROM books')!;
 

@@ -79,6 +79,12 @@ export function registerSyncRoutes(app: FastifyInstance, ctx: AppContext): void 
           chapterTitle: body.chapterTitle ?? '',
           device: body.device ?? '',
           updatedAt: body.updatedAt ?? Date.now(),
+          // Evidence fields ride along when present; a client that omits them keeps
+          // the stored device identity (the service treats absence as "no evidence").
+          ...(body.clientId !== undefined ? { clientId: body.clientId } : {}),
+          ...(body.seq !== undefined ? { seq: body.seq } : {}),
+          ...(body.sessionSeconds !== undefined ? { sessionSeconds: body.sessionSeconds } : {}),
+          ...(body.explicit !== undefined ? { explicit: body.explicit } : {}),
         },
       ],
     });

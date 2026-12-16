@@ -335,8 +335,9 @@ export class SyncService {
       record.chapterTitle ?? '',
       record.device ?? '',
       record.updatedAt,
-      record.clientId ?? '',
-      record.seq ?? 0,
+      // A client that omits its identity (older build, plain PUT) keeps the stored one.
+      record.clientId !== undefined ? record.clientId : stored.client_id,
+      record.seq !== undefined ? record.seq : stored.device_seq,
       userId,
       record.bookId,
     );
