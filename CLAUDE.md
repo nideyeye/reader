@@ -35,6 +35,7 @@ Single tests:
 UI review (real Chromium via CDP; needs `npx playwright install chromium` or `CHROME_PATH`): `npm run ui:review --prefix web` (builds, then screenshots + measured assertions into git-ignored `artifacts/ui-review/react-app/`, result in `verification.json`). Also `ui:review:reader` and `ui:sources`. Never commit screenshots to `docs/`. Run this and look at the screenshots after layout changes.
 
 Docker image (context must be repo root): `docker build -f server/Dockerfile -t reader:local .`
+Aliyun deploy: `scripts/deploy-aliyun.sh` — `deploy` (default) builds web+server and rsyncs `server/dist`+`web/dist` (~15MB) into `/home/chengshi/reader-app/<tag>`, flips the `live` symlink and force-recreates the container (the compose mounts are symlinked read-only dirs; recreate is what re-resolves them); `rollback <tag>` points the symlink back; `base` rebuilds the full `reader-base:latest` image (node_modules/ffmpeg, ~300MB `docker save | ssh docker load`) and is needed **only when a package-lock.json changes**. One-time compose setup and the why: `LOCAL-PATCHES.md`「构建与部署（aliyun）」.
 Android: `sh android/scripts/build-web-assets.sh && cd android && ./gradlew :app:assembleDebug`.
 Icons: map a name to a Lucide glyph in `ICONS` in `web/src/ui/icon.tsx` (this project's own English names — `test/icons.test.ts` rejects borrowed names and any other file importing `lucide-react`); screens use `<Icon name>` / `IconButton`, sizes 14/16/18/20/24/32 only.
 

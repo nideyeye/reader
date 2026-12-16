@@ -249,25 +249,53 @@ git push --force-with-lease origin local-patches
     全量相对基线无新增失败。设计与计划：`docs/superpowers/specs/2026-12-16-live-source-two-level-design.md`、
     `docs/superpowers/plans/2026-12-16-live-source-two-level.md`。
 
+10. `fix(media): live sources join the library list; per-source refresh`（直播源并入媒体库列表 + 按源刷新，2026-12-16）
+    媒体库管理页两处修正：①直播源不再是页面底部的独立区块——与媒体库共用同一条管理条
+    （「N 个媒体库 · M 个直播源」）和同一张 `media-library-list` 列表；「还没有媒体库」空状态只在
+    媒体库与直播源都为空时出现（live 查询进行中也不闪现）。②「立即刷新」此前整表共享一个 busy
+    标志，点任一卡全部卡都显示「刷新中…」且互相阻塞（服务端本就按 id 刷新，纯前端状态问题）；
+    改为 `busyIds` 按源单飞：只有被点的卡进入「刷新中…」，不同源可同时各自刷新，编辑/删除仍在
+    任一动作进行时禁用；刷新失败也重读列表（`last_refresh_*` 要上卡）。`LiveManager` 拆出
+    `LiveSourceCard` 单卡组件（删除确认随卡）。测试：live-manager 新增按卡刷新断言，
+    media-libraries-live-section 新增合并列表/无假空状态/并发按源刷新断言；全量相对基线无新增失败。
+
 ## 构建与部署（aliyun）
 
-镜像在本地构建（amd64），流式传输到服务器 `docker load`：
+**日常部署用 `scripts/deploy-aliyun.sh`（~15MB 传输），300MB 整镜像只在依赖变化时重建。**
+
+原理：基础镜像（node:24-alpine + ffmpeg + node_modules，`WITH_CHROMIUM=false`）常驻服务器，
+# /home/chengshi/reader-app/<tag>/{dist,web} 存放每次的代码产物，
+# /home/chengshi/reader-app/live 是指向当前版本的
+# symlink（2026-12-16 已切换上线；不用 /srv/reader/app 是因为 /srv 归 root，
+# ssh 用户 chengshi 无免密 sudo），容器以只读挂载 `live/dist → /app/dist`、`live/web → /app/web`。rsync 只传变化文件；
+重建容器（`--force-recreate`）时 Docker 才重新解析 symlink，这是版本切换生效的机制。
+
 ```sh
-# Chromium 已由 WITH_CHROMIUM=false 裁掉（server/src 无一处引用浏览器，
-# 生产 reader-slim 一直无 Chromium 运行）；基础镜像走 daocloud 镜像源防
-# Docker Hub 拉取超时。
-docker buildx build --platform linux/amd64 -f server/Dockerfile \
-  --build-arg WITH_CHROMIUM=false \
-  --build-arg NODE_IMAGE=docker.m.daocloud.io/node:24-alpine \
-  -t reader-patched:20261215-3 .
-docker save reader-patched:20261215-3 | gzip | ssh aliyun 'gunzip | docker load'
+# 日常（改完代码后）：build 两包 → rsync ~15MB → 切 symlink → 重建容器 → 健康检查
+./scripts/deploy-aliyun.sh            # deploy；版本目录保留最近 3 个，更旧的自动清理
+./scripts/deploy-aliyun.sh rollback 20261216-1010   # 回滚 = symlink 指回旧目录
+
+# 仅当 server/package-lock.json 或 web/package-lock.json 变了：
+./scripts/deploy-aliyun.sh base       # buildx 构建 reader-base:latest → docker save | ssh docker load
 ```
 
-服务器上 `/home/chengshi/reader-deploy/aliyun-compose.yml`：`image:` 改为
-`reader-patched:20261215-3`，删除 web-patch 的 3 行 volume 挂载（新镜像已含全部
-前端代码），`docker compose -f aliyun-compose.yml up -d reader`。数据卷
-`/srv/books` 与 `/srv/reader/data` 不动，账号/进度/书库原样保留；回滚 = 镜像名
-改回上一版 tag（`reader-patched:20261215-2`，再往前是 `20261215-1`）。
+服务器 `/home/chengshi/reader-deploy/aliyun-compose.yml` 一次性改动（首次切换时）：
+
+```yaml
+image: reader-base:latest
+volumes:
+  - /srv/books:/books:ro
+  - /srv/reader/data:/data
+  - /home/chengshi/reader-app/live/dist:/app/dist:ro
+  - /home/chengshi/reader-app/live/web:/app/web:ro
+```
+
+注意：
+- `WEB_DIR=/app/web` 是镜像内默认值，指向挂载点，无需在 compose 里重复设置。
+- 挂载目录属 chengshi、默认 644，容器内 unprivileged `reader` 用户可读；勿改成像 600 的私有权限。
+- PWA 客户端会停在旧 bundle，需点「新版本已准备好 → 立即更新」才加载新代码。
+- `docker save` 整镜像流式传输仅剩 base 这一条路径；历史方案（`reader-patched:<tag>`
+  每次全量 save/load）已被本方案取代。
 
 备份 = 整个 `/srv/reader/data` 目录：`reader.db`、`media.db`、`token.secret` 与
 两步验证密钥 `totp.key` 缺一不可（丢了 `totp.key`，已验证用户的动态码全部失效，
