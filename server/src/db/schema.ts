@@ -14,6 +14,18 @@
  * Every migration here is additive: a column with a default, never a rewrite, so
  * that an instance running an older build against a newer database still works.
  */
+/**
+ * Backfills the furthest watermark onto every progress row written before the
+ * column existed. Runs on every boot by way of MIGRATIONS_SQL; the WHERE clause
+ * is what makes that safe — a row already backfilled has furthest_at set, and a
+ * book genuinely at 0% keeps the defaults, which are correct for it.
+ */
+export const PROGRESS_FURTHEST_BACKFILL_SQL = `
+UPDATE reading_progress SET
+  furthest_percentage = percentage, furthest_locator = locator,
+  furthest_chapter_title = chapter_title, furthest_device = device, furthest_at = updated_at
+WHERE furthest_at = 0 AND percentage > 0`;
+
 export const MIGRATIONS_SQL = `
 ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN media_enabled INTEGER NOT NULL DEFAULT 1 CHECK(media_enabled IN (0,1));
@@ -27,6 +39,14 @@ ALTER TABLE reading_progress ADD COLUMN sync_revision INTEGER NOT NULL DEFAULT 0
 ALTER TABLE notes ADD COLUMN sync_revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE notes ADD COLUMN chapter_title TEXT NOT NULL DEFAULT '';
 ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE reading_progress ADD COLUMN furthest_percentage REAL NOT NULL DEFAULT 0;
+ALTER TABLE reading_progress ADD COLUMN furthest_locator TEXT NOT NULL DEFAULT '';
+ALTER TABLE reading_progress ADD COLUMN furthest_chapter_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE reading_progress ADD COLUMN furthest_device TEXT NOT NULL DEFAULT '';
+ALTER TABLE reading_progress ADD COLUMN furthest_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reading_progress ADD COLUMN client_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE reading_progress ADD COLUMN device_seq INTEGER NOT NULL DEFAULT 0;
+${PROGRESS_FURTHEST_BACKFILL_SQL};
 `;
 
 export const SYNC_TRACKING_SQL = `
@@ -41,7 +61,18 @@ ${[
   {
     table: 'reading_progress',
     key: 'user_id = NEW.user_id AND book_id = NEW.book_id',
-    fields: ['locator', 'percentage', 'chapter_title', 'device', 'updated_at'],
+    fields: [
+      'locator',
+      'percentage',
+      'chapter_title',
+      'device',
+      'updated_at',
+      'furthest_percentage',
+      'furthest_locator',
+      'furthest_chapter_title',
+      'furthest_device',
+      'furthest_at',
+    ],
   },
   {
     table: 'notes',
@@ -276,6 +307,16 @@ CREATE TABLE IF NOT EXISTS reading_progress (
   chapter_title TEXT NOT NULL DEFAULT '',
   device        TEXT NOT NULL DEFAULT '',
   updated_at    INTEGER NOT NULL,
+  -- Furthest position ever reached (high-water mark): merged by max, so no
+  -- device's broken write can ever pull it back (进度协同设计 2026-12-16).
+  furthest_percentage    REAL NOT NULL DEFAULT 0,
+  furthest_locator       TEXT NOT NULL DEFAULT '',
+  furthest_chapter_title TEXT NOT NULL DEFAULT '',
+  furthest_device        TEXT NOT NULL DEFAULT '',
+  furthest_at            INTEGER NOT NULL DEFAULT 0,
+  -- Writing device install id + that device's monotonic sequence: replay detection.
+  client_id   TEXT NOT NULL DEFAULT '',
+  device_seq  INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, book_id)
 );
 CREATE INDEX IF NOT EXISTS idx_progress_updated ON reading_progress(user_id, updated_at);
