@@ -71,6 +71,7 @@ import { htmlToText, isTextOnlyMarkup, textToChapterHtml } from '../formats/segm
 import { parseLocator } from './locator.ts';
 import { tapActionAt, tapZonePreset } from './tap-zones.ts';
 import { ReadingTimeTracker } from '../features/stats/reading-time.ts';
+import { nextDeviceSeq } from '../core/device-seq.ts';
 import { noteInMarkup } from './footnote.ts';
 import { AiAssistSheet, type AssistAction } from './ai-assist.tsx';
 import { AiCompanionSheet, GlossaryEntrySheet, type CompanionEntity } from './ai-companion.tsx';
@@ -233,6 +234,8 @@ export class ReaderScreen {
   private book: Book | null = null;
   /** 时长统计: active reading time for the open book (see ReadingTimeTracker). */
   private readonly readingTime: ReadingTimeTracker;
+  /** Set by a conscious user jump (目录/笔记/进度历史/进度条); the next progress write carries it as evidence. */
+  private pendingExplicit = false;
   private manifest: Manifest | null = null;
   private chromeVisible = true;
   /**
@@ -1419,6 +1422,7 @@ export class ReaderScreen {
 
   private async navigateTool(target: TextAnchor | string): Promise<void> {
     if (!this.view) throw new Error('阅读器已关闭');
+    this.pendingExplicit = true; // 目录/笔记/进度历史的跳转是用户显式指令
     // A hit in a PDF's pages lands on its page; the page is drawn, not text the anchor could mark.
     if (this.doc?.pdf && typeof target !== 'string') {
       await this.goToChapterRef(target.sectionId);
@@ -2581,6 +2585,11 @@ export class ReaderScreen {
     if (!position || !book) return this.progressWrite;
     this.pendingPosition = null;
     const now = Date.now();
+    // Evidence the server's progress gate weighs (进度协同设计 2026-12-16): who
+    // wrote, how much they really read here, and whether a human commanded the jump.
+    const explicit = this.pendingExplicit;
+    this.pendingExplicit = false;
+    const seq = await nextDeviceSeq(this.options.platform.kv).catch(() => 0);
     this.progressWrite = this.options.offline
       .setProgress({
         bookId: book.id,
@@ -2589,6 +2598,10 @@ export class ReaderScreen {
         chapterTitle: position.chapterTitle,
         device: this.options.platform.deviceLabel,
         updatedAt: now,
+        clientId: this.readingTime.installId,
+        seq,
+        sessionSeconds: this.readingTime.sessionSeconds(book.id),
+        explicit,
       })
       .then(() => this.options.sync.schedule())
       .catch((error: unknown) => {
@@ -2878,6 +2891,7 @@ export class ReaderScreen {
     if (this.chrome.refreshing) return;
     const view = this.view;
     if (!view) return;
+    this.pendingExplicit = true; // 进度条拖动是用户显式指令
     await view.seekPageInChapter(page - 1);
     // The drag can end between two scroll events, and a book with no reported
     // position after the seek would leave the bar showing the pre-drag value.

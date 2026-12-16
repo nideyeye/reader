@@ -206,6 +206,17 @@ export interface Progress {
   chapterTitle: string;
   device: string;
   updatedAt: number;
+  // Progress-gate evidence sent with each write (进度协同设计 2026-12-16).
+  clientId?: string;
+  seq?: number;
+  sessionSeconds?: number;
+  explicit?: boolean;
+  // Furthest watermark, server-computed, present on pulled records only.
+  furthestPercentage?: number;
+  furthestLocator?: string;
+  furthestChapterTitle?: string;
+  furthestDevice?: string;
+  furthestAt?: number;
 }
 
 export type NoteType = 'note' | 'highlight' | 'bookmark';

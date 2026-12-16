@@ -50,6 +50,21 @@ describe('ReadingTimeTracker', () => {
   const total = (entries: ReadingTimeEntry[] | undefined) =>
     (entries ?? []).reduce((sum, entry) => sum + entry.seconds, 0);
 
+  it('sessionSeconds accumulates active ticks and resets on start', () => {
+    const tracker = new ReadingTimeTracker(
+      sink,
+      memoryKv(),
+      () => clock,
+      () => visible,
+    );
+    tracker.start('b1');
+    advance(30_000, tracker);
+    expect(tracker.sessionSeconds('b1')).toBeGreaterThanOrEqual(29);
+    tracker.start('b2');
+    expect(tracker.sessionSeconds('b1')).toBe(0);
+    expect(tracker.sessionSeconds('b2')).toBe(0);
+  });
+
   it('counts active reading and stops three minutes after the last activity', async () => {
     const tracker = new ReadingTimeTracker(
       sink,

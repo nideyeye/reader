@@ -47,6 +47,8 @@ export class ReadingTimeTracker {
   private clientId = '';
   private timer: ReturnType<typeof setInterval> | null = null;
   private sinceFlush = 0;
+  /** Active reading milliseconds since `start(bookId)` — the dwell evidence a progress write carries. */
+  private sessionMs = 0;
   private flushing: Promise<void> | null = null;
 
   constructor(
@@ -61,6 +63,7 @@ export class ReadingTimeTracker {
   start(bookId: string): void {
     if (this.bookId) this.tick();
     this.bookId = bookId;
+    this.sessionMs = 0;
     this.lastActivity = this.lastTick = this.now();
     void this.load();
     if (!this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -98,6 +101,16 @@ export class ReadingTimeTracker {
     return this.send();
   }
 
+  /** Active reading seconds this session for `bookId`; 0 for any other book. */
+  sessionSeconds(bookId: string): number {
+    return this.bookId === bookId ? Math.floor(this.sessionMs / 1000) : 0;
+  }
+
+  /** This install's id (loads async from kv; empty until it has). */
+  get installId(): string {
+    return this.clientId;
+  }
+
   private counting(at: number): boolean {
     return this.speaking || (this.visible() && at - this.lastActivity <= IDLE_MS);
   }
@@ -125,6 +138,7 @@ export class ReadingTimeTracker {
       this.add(bookId, slot, (stop - start) / 1000);
       start = stop;
     }
+    this.sessionMs += end - from;
     void this.save();
     this.sinceFlush += now - from;
     if (this.sinceFlush >= FLUSH_MS) void this.send();
