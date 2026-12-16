@@ -196,6 +196,10 @@
   object-fit: cover;
   display: block;
 }
+/* 台标是 logo 不是海报：完整缩放显示，不裁剪 */
+.media-cover.media-logo img {
+  object-fit: contain;
+}
 .media-cover.media-portrait {
   aspect-ratio: 1;
   border-radius: 50%;

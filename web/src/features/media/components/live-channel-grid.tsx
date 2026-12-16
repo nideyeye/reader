@@ -8,7 +8,7 @@ export function LiveChannelGrid({ channels, onSelect }: { channels: LiveChannel[
     <div className="media-grid">
       {channels.map((channel) => (
         <button key={channel.id} type="button" className="media-tile" onClick={() => onSelect(channel)}>
-          <span className="media-cover">
+          <span className="media-cover media-logo">
             {channel.logo && !failed[channel.id] ? (
               <img
                 src={channel.logo}
