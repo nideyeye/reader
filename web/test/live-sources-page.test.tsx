@@ -121,7 +121,6 @@ describe('live 路由优先级', () => {
       ['/media/live/s1', 'live/:sourceId'],
       ['/media/live', 'live'],
     ] as const;
-    for (const [pathname, expected] of cases)
-      expect(matchRoutes(routes, pathname)?.at(-1)?.route.path).toBe(expected);
+    for (const [pathname, expected] of cases) expect(matchRoutes(routes, pathname)?.at(-1)?.route.path).toBe(expected);
   });
 });
