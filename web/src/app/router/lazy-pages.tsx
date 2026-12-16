@@ -31,6 +31,7 @@ const mediaPlayer = () => import('../../features/media/pages/MediaPlayerPage.tsx
 const mediaFolders = () => import('../../features/media/pages/MediaFoldersPage.tsx');
 const mediaNarrators = () => import('../../features/media/pages/MediaNarratorsPage.tsx');
 const liveChannels = () => import('../../features/media/pages/LiveChannelsPage.tsx');
+const liveSources = () => import('../../features/media/pages/LiveSourcesPage.tsx');
 const library = () => import('../../features/library/pages/LibraryPage.tsx');
 const sources = () => import('../../features/sources/pages/SourcesPage.tsx');
 const sourceCatalog = () => import('../../features/sources/pages/SourceCatalogPage.tsx');
@@ -59,6 +60,7 @@ const MediaPlayer = deferred(mediaPlayer, 'MediaPlayerPage');
 const MediaFolders = deferred(mediaFolders, 'MediaFoldersPage');
 const MediaNarrators = deferred(mediaNarrators, 'MediaNarratorsPage');
 const LiveChannels = deferred(liveChannels, 'LiveChannelsPage');
+const LiveSources = deferred(liveSources, 'LiveSourcesPage');
 const LibraryFiles = deferred(library, 'LibraryFilesPage');
 const Sources = deferred(sources, 'SourcesPage');
 const SourceCatalog = deferred(sourceCatalog, 'SourceCatalogPage');
@@ -228,6 +230,13 @@ export function LiveChannelsPage() {
   return (
     <Suspense fallback={fallback}>
       <LiveChannels />
+    </Suspense>
+  );
+}
+export function LiveSourcesPage() {
+  return (
+    <Suspense fallback={fallback}>
+      <LiveSources />
     </Suspense>
   );
 }
