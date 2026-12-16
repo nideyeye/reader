@@ -180,20 +180,16 @@ describe('ReaderChrome', () => {
     expect(paint({ aiSummaryAvailable: true }).querySelector('[aria-label="AI 总结"]')).not.toBeNull();
   });
 
-  it('keeps only the page-local controls on the rail', () => {
-    // 主题 / 字号 / 听书. The five that were removed all open or reach the settings
-    // sheet, so having them on the rail as well made it a worse copy of that sheet
-    // floating over the text.
+  it('keeps the rail to the documented quick controls', () => {
+    // 翻页模式下底部工具卡的控件移入右栏（docs/ui.md）：夜间、目录、朗读、外观、
+    // 设置；「工具」仅书内搜索可用时出现。曾经的"只有夜间"契约已被右栏设计取代。
     const tree = paint({});
     const rail = tree.querySelector('.reader-rail');
     expect(rail).not.toBeNull();
     const labels = [...(rail?.querySelectorAll('.rail-button') ?? [])].map((button) =>
       button.getAttribute('aria-label'),
     );
-    expect(labels).toEqual(['夜间']);
-    for (const gone of ['目录', '字体', '行距', '页边距', '阅读设置']) {
-      expect(labels).not.toContain(gone);
-    }
+    expect(labels).toEqual(['夜间', '目录', '朗读', '外观', '设置']);
   });
 
   it('offers refresh only in the chapter publication contents panel and disables it while busy', () => {

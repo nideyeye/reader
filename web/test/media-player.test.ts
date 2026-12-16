@@ -164,7 +164,9 @@ describe('media playback lifecycle', () => {
     player.audio.currentTime = 57;
     expect(player.element.querySelector('.media-mini-toggle svg')).not.toBeNull();
     const close = player.element.querySelector<HTMLButtonElement>('[aria-label="关闭播放器"]')!;
-    expect(close.querySelector('svg')).not.toBeNull();
+    // The icon paints a frame later by design (render-root.ts: sync=false avoids a
+    // nested flushSync), so the assertion waits for it.
+    await vi.waitFor(() => expect(close.querySelector('svg')).not.toBeNull());
     close.click();
     await vi.waitFor(() => expect(player.active).toBe(false));
     expect(request.mock.calls.some((call) => call[2].position === 57)).toBe(true);
