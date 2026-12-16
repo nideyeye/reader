@@ -3,9 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MediaPlayer } from '../src/features/media/services/player.ts';
 import type { MediaApi, Playback } from '../src/features/media/api/media-api.ts';
 
-afterEach(() => {
+afterEach(async () => {
   delete window.ReaderMedia;
   vi.restoreAllMocks();
+  // The player paints its close-button icon one frame later on purpose
+  // (render-root.ts: sync=false). Drain that scheduled render while this
+  // environment is still alive — after teardown the commit lands in a dead
+  // global and react-dom throws an unhandled TypeError.
+  await new Promise((resolve) => setImmediate(resolve));
 });
 it('uses discovered clipped duration when scan duration is absent, and bounds seeks without retaining the previous item duration', async () => {
   const messages: Array<Record<string, unknown>> = [];
