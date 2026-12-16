@@ -13,7 +13,8 @@ import { ApiError } from '../api/errors.ts';
 import { dismissNotice, notify } from './notifications.ts';
 import { cachedChapterLacksStyles, renditionRef } from './rendition.ts';
 import type { ReaderApi } from '../api/client.ts';
-import type { Book, BookContent, Manifest, Note } from '../api/types.ts';
+import type { Book, BookContent, Manifest, Note, Progress } from '../api/types.ts';
+import { chooseRestoreTarget, type RestoreCandidate } from './restore-target.ts';
 import { loadBook, isImagePath, extensionOf } from '../formats/index.ts';
 import type { OfflineStore } from '../store/offline.ts';
 import type { SyncEngine, SyncStatus } from '../core/sync.ts';
@@ -236,6 +237,11 @@ export class ReaderScreen {
   private readonly readingTime: ReadingTimeTracker;
   /** Set by a conscious user jump (目录/笔记/进度历史/进度条); the next progress write carries it as evidence. */
   private pendingExplicit = false;
+  /** Two-button question when the server's furthest position leads this device. */
+  private restoreAsk: { furthest: RestoreCandidate; local: RestoreCandidate } | null = null;
+  private askRestoreResolve: ((choice: 'furthest' | 'local' | null) => void) | null = null;
+  /** Locator held after a failed restore left the reader at page one; writes from it are suppressed. */
+  private holdProgressAt: string | null = null;
   private manifest: Manifest | null = null;
   private chromeVisible = true;
   /**
@@ -532,6 +538,25 @@ export class ReaderScreen {
                       <p key={index}>{paragraph}</p>
                     ))}
                   </div>
+                </Sheet>
+              )}
+              {this.restoreAsk && (
+                <Sheet
+                  title="阅读位置"
+                  size="compact"
+                  onClose={() => this.answerRestore(null)}
+                  footer={
+                    <>
+                      <Button onClick={() => this.answerRestore('furthest')}>
+                        跳到最远（{Math.round(this.restoreAsk.furthest.percentage * 100)}%）
+                      </Button>
+                      <Button onClick={() => this.answerRestore('local')}>
+                        从本设备位置（{Math.round(this.restoreAsk.local.percentage * 100)}%）继续
+                      </Button>
+                    </>
+                  }
+                >
+                  <p className="footnote-text">云端记录的阅读位置比本设备更远。跳到最远，还是从本设备的位置继续？</p>
                 </Sheet>
               )}
               {this.toolsOpen && this.manifest ? (
@@ -2304,42 +2329,102 @@ export class ReaderScreen {
   }
 
   private async restorePosition(book: Book, token: number): Promise<void> {
-    let latest = await this.options.offline.getProgress(book.id);
-    let fromElsewhere = false;
+    let local = await this.options.offline.getProgress(book.id);
+    let remote: Progress | null = null;
     try {
-      const remote = await this.options.api.getProgress(book.id, { signal: AbortSignal.timeout(5000) });
-      // A newer offline edit wins; a stale device must not reopen its old page
-      // and immediately publish it as a new reading action.
-      const local = await this.options.offline.getProgress(book.id);
-      latest = local ?? latest;
-      if (remote?.locator && (!latest || remote.updatedAt > latest.updatedAt)) {
-        // This device had its own position and the server's is newer: the page about
-        // to open is not where this device left off, which is worth saying outright.
-        fromElsewhere = latest !== null && latest !== undefined && remote.locator !== latest.locator;
-        latest = remote;
-      }
+      remote = await this.options.api.getProgress(book.id, { signal: AbortSignal.timeout(5000) });
+      const refreshed = await this.options.offline.getProgress(book.id);
+      local = refreshed ?? local;
     } catch (err) {
       if (err instanceof ApiError && err.isAuthFailure) this.options.onSignedOut();
     }
-    const locator = latest?.locator ?? '';
-
     if (token !== this.loadingToken) return;
-    if (locator && this.view) {
-      const match = /^r1:([^:]+):(.+)$/.exec(this.compatibleLocator(locator));
+
+    const candidate = (p?: Progress | null): RestoreCandidate | undefined =>
+      p && p.locator ? { locator: p.locator, percentage: p.percentage, updatedAt: p.updatedAt } : undefined;
+    // Another device may have read further than any current position: the watermark outranks both.
+    const furthest: RestoreCandidate | undefined =
+      remote?.furthestLocator && (remote.furthestPercentage ?? 0) > 0
+        ? {
+            locator: remote.furthestLocator,
+            percentage: remote.furthestPercentage ?? 0,
+            updatedAt: remote.furthestAt ?? 0,
+          }
+        : undefined;
+    const decision = chooseRestoreTarget(candidate(local), candidate(remote ?? undefined), furthest);
+    if (!decision.target) {
+      await this.view?.open(0, 0);
+      return;
+    }
+
+    const jumpTo = async (target: RestoreCandidate, elsewhere: boolean): Promise<boolean> => {
+      if (!this.view) return false;
+      const match = /^r1:([^:]+):(.+)$/.exec(this.compatibleLocator(target.locator));
       if (match && this.view.indexOfSection(match[2]!) < 0 && this.content) await this.goToChapterRef(match[2]!);
-      const restored = await this.view.openLocator(this.compatibleLocator(locator));
+      const restored = await this.view.openLocator(this.compatibleLocator(target.locator));
       if (restored) {
         this.flashStatus(
-          fromElsewhere ? '已跳到其他设备上更新的阅读位置' : '已恢复到上次阅读位置',
-          fromElsewhere ? 4000 : 2400,
+          elsewhere ? '已跳到其他设备上更新的阅读位置' : '已恢复到上次阅读位置',
+          elsewhere ? 4000 : 2400,
         );
-        return;
+        return true;
       }
       // A locator that cannot be resolved means the book changed on disk under
       // the reader's feet. Say so rather than jumping to page one silently.
       this.flashStatus('原阅读位置已失效，从开头开始', 3200);
+      return false;
+    };
+
+    if (decision.askUser && local) {
+      // Kindle-style question: the cloud read further than this device did. Both
+      // percentages sit on the buttons, so one tap is an informed choice.
+      const chosen = await this.askRestoreTarget(decision.target, candidate(local)!);
+      if (token !== this.loadingToken) return;
+      if (chosen === 'local') {
+        // The tap is the evidence: land the explicit write at once instead of
+        // waiting for dwell time to accrue (同一弹窗否则每次打开都会重现).
+        const keep = candidate(local)!;
+        await this.options.offline.setProgress({
+          bookId: book.id,
+          locator: keep.locator,
+          percentage: keep.percentage,
+          chapterTitle: (local as Progress).chapterTitle ?? '',
+          device: this.options.platform.deviceLabel,
+          updatedAt: Date.now(),
+          explicit: true,
+          clientId: this.readingTime.installId,
+          sessionSeconds: this.readingTime.sessionSeconds(book.id),
+        });
+        void this.options.sync.schedule();
+        await jumpTo(keep, false);
+        return;
+      }
+      // 'furthest' or a dismissed dialog (✕/Esc) both take the server's position.
+      if (await jumpTo(decision.target, true)) return;
+    } else {
+      const elsewhere = local !== undefined && decision.target.locator !== local.locator;
+      if (await jumpTo(decision.target, elsewhere)) return;
     }
     await this.view?.open(0, 0);
+    // From here the reader sits at page one without having read anything; hold
+    // writes from this exact spot until they actually move.
+    this.holdProgressAt = this.view?.position()?.locator ?? null;
+  }
+
+  private askRestoreTarget(furthest: RestoreCandidate, local: RestoreCandidate): Promise<'furthest' | 'local' | null> {
+    return new Promise((resolve) => {
+      this.askRestoreResolve = resolve;
+      this.restoreAsk = { furthest, local };
+      this.patch({});
+    });
+  }
+
+  private answerRestore(choice: 'furthest' | 'local' | null): void {
+    this.restoreAsk = null;
+    const resolve = this.askRestoreResolve;
+    this.askRestoreResolve = null;
+    this.patch({});
+    resolve?.(choice);
   }
 
   // ---- position and progress ----
@@ -2583,6 +2668,12 @@ export class ReaderScreen {
     const position = this.pendingPosition;
     const book = this.book;
     if (!position || !book) return this.progressWrite;
+    // A failed restore left the reader at page one: suppress writes from that exact
+    // spot so a phantom 0% can never reach the server; any real move releases it.
+    if (this.holdProgressAt) {
+      if (position.locator === this.holdProgressAt) return this.progressWrite;
+      this.holdProgressAt = null;
+    }
     this.pendingPosition = null;
     const now = Date.now();
     // Evidence the server's progress gate weighs (进度协同设计 2026-12-16): who

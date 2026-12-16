@@ -361,6 +361,12 @@ async function click(screen: ReaderScreen, label: string): Promise<void> {
   await Promise.resolve();
 }
 
+function clickable(screen: ReaderScreen, label: string): Element | undefined {
+  return [...screen.element.querySelectorAll('button')].find(
+    (candidate) => candidate.getAttribute('aria-label') === label || candidate.textContent?.trim().includes(label),
+  );
+}
+
 describe('chapter publication reading', () => {
   it('does not save a temporary opening position while waiting for remote progress', async () => {
     const env = await setup();
@@ -391,17 +397,20 @@ describe('chapter publication reading', () => {
   });
 
   it.each([
-    { localTime: 10, chapter: 'b' },
-    { localTime: 30, chapter: 'a' },
-  ])('opens the latest position when the local timestamp is $localTime', async ({ localTime, chapter }) => {
+    {
+      name: '本地百分比更高时跟随本地（时间戳不作数）',
+      local: { locator: 'r1:0.0000:chapter:a', percentage: 0.7, chapterTitle: 'a', updatedAt: 30 },
+      chapter: 'a',
+    },
+  ])('opens the highest-percentage position: $name', async ({ local, chapter }) => {
     const env = await setup();
     await env.offline.setProgress({
       bookId: book.id,
-      locator: 'r1:0.0000:chapter:a',
-      percentage: 0,
-      chapterTitle: 'a',
+      locator: local.locator,
+      percentage: local.percentage,
+      chapterTitle: local.chapterTitle,
       device: 'phone',
-      updatedAt: localTime,
+      updatedAt: local.updatedAt,
     });
     env.transport.respondWith((request) => {
       if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(content(['a', 'b'])) };
@@ -428,6 +437,48 @@ describe('chapter publication reading', () => {
     });
     await env.screen.open(book);
     expect(body(env.screen)?.textContent).toContain(`resource:r1:${chapter}`);
+  });
+
+  it('asks instead of silently jumping when the server leads a device that has read somewhere', async () => {
+    const env = await setup();
+    serve(env.transport, content(['a', 'b']));
+    await env.offline.setProgress({
+      bookId: book.id,
+      locator: 'r1:0.0000:chapter:a',
+      percentage: 0.4,
+      chapterTitle: 'a',
+      device: 'phone',
+      updatedAt: 30,
+    });
+    env.transport.respondWith((request) => {
+      if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(content(['a', 'b'])) };
+      if (request.url.includes('/assets?'))
+        return {
+          status: 200,
+          headers: {},
+          bytes: new TextEncoder().encode(new URL(request.url, 'http://one.test').searchParams.get('ref')!),
+        };
+      return {
+        status: 200,
+        headers: {},
+        json: {
+          progress: {
+            bookId: book.id,
+            locator: 'r1:0.0000:chapter:b',
+            percentage: 0.5,
+            chapterTitle: 'b',
+            device: 'new phone',
+            updatedAt: 20,
+          },
+        },
+      };
+    });
+    const opening = env.screen.open(book);
+    // 两个百分比都写在按钮上，选择即知情同意。
+    await vi.waitFor(() => expect(clickable(env.screen, '跳到最远（50%）')).toBeDefined());
+    await click(env.screen, '跳到最远（50%）');
+    await opening;
+    expect(body(env.screen)?.textContent).toContain('resource:r1:b');
   });
 
   it('flushes the visible chapter before app background sync, without waiting for the reading debounce', async () => {
