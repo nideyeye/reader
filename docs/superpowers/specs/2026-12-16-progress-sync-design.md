@@ -91,11 +91,15 @@ ALTER TABLE reading_progress ADD COLUMN device_seq INTEGER NOT NULL DEFAULT 0;
   if incoming.percentage > stored.furthest_percentage + EPS:
       furthest_* ← incoming（locator/chapter/device/at）
 
-  # 2. 重放检测（C-lite）
-  if incoming.clientId 非空 且 incoming.clientId == stored.client_id
+  # 2. 重放检测（C-lite）。显式指令绕过：用户明确下的命令绝不被静默吞掉
+  if not incoming.explicit
+     且 incoming.clientId 非空 且 incoming.clientId == stored.client_id
      且 incoming.seq <= stored.device_seq
      且 incoming.percentage <= stored.percentage:
       仅记 history；不动 current/furthest；return
+  # seq 计数器存安装级 kv（与 reader.clientId.v1 同层），换账号不清零。
+  # 残留风险：整站数据被清后 seq 归零，该设备的过期重放会退回由内容规则裁决
+  # （furthest 完好、停留门槛仍在）——伤害有界，接受。
 
   # 3. current 接受判定
   delta = incoming.percentage - stored.percentage
@@ -108,6 +112,9 @@ ALTER TABLE reading_progress ADD COLUMN device_seq INTEGER NOT NULL DEFAULT 0;
           接受为 current                    # 真实重读 / 用户明确要求
       else:
           拒绝：只记 history，行不动        # 恢复失败的事故写入，线上痛点在此被杀死
+          # 静默：响应计数器不计入 accepted 也不计入 rejected
+          # （rejected 仅指格式非法）；无用户可见 toast。继续阅读满 DWELL_MIN
+          # 后下一次写入自然通过，自愈。
 
   # 4. 接受 current 时同步更新 client_id / device_seq / updated_at
 ```
@@ -123,12 +130,18 @@ ALTER TABLE reading_progress ADD COLUMN device_seq INTEGER NOT NULL DEFAULT 0;
 ```
 打开书:
   拉 server progress（含 furthest）+ 本地 offline current（现有时序保留）
-  candidates: 本地 current、server current、server furthest
-  目标 = server furthest 与 server current 差距 <= EPS ? current : furthest
-  if 本地 current 与目标差距明显（> EPS 且 locator 不同）:
+  # 目标 = 三个候选中百分比最高者；本地领先（离线读到更远、push 未落地）时
+  # 直接开本地位置，不弹任何指向过去的选项
+  目标 = argmax(本地 current, server current, server furthest) by percentage
+  if 目标 == 本地 current:
+      直接开本地；不弹窗（随后的正常 push 会把服务器水位推上来）
+  elif 本地 current 与目标差距 > EPS:
       弹双选项："跳到最远（80%）"（默认高亮）/ "从本设备位置（23%）继续"
+      # 双方百分比都写在按钮上，点击即知情同意
   else:
       直接跳目标（现行为，toast 文案保留）
+  选"从本设备继续" = 显式指令：立即以 explicit=true 推送（一次点击即生效，
+      不等停留时长积累——否则同一弹窗每次打开都会重现）
   locator 解析失败时:
       依次尝试：章节引用回退（现有 goToChapterRef）→ furthest 的章节引用 → 第 1 页
       从第 1 页起步时，在用户真实翻页/滚动前 **不 flush 进度**（客户端第二道防线）
@@ -138,7 +151,7 @@ ALTER TABLE reading_progress ADD COLUMN device_seq INTEGER NOT NULL DEFAULT 0;
 
 ## 客户端改造点
 
-- `ui/reader-screen.tsx` `flushProgress`：附带 `clientId / seq / sessionSeconds / explicit`；`seq` 计数器持久化（OfflineStore，key 级新增）；`sessionSeconds` 复用时长统计的会话秒数来源；目录/笔记/进度历史/进度条跳转置 `explicit`。
+- `ui/reader-screen.tsx` `flushProgress`：附带 `clientId / seq / sessionSeconds / explicit`；`seq` 计数器持久化在**安装级 kv**（与 `reader.clientId.v1` 同层，键如 `reader.deviceSeq.v1`——换账号不清零，防重放检测被 seq 重置击穿）；`sessionSeconds` 复用时长统计的会话秒数来源；目录/笔记/进度历史/进度条跳转置 `explicit`；恢复弹窗选"从本设备继续"也置 `explicit` 并立即推送。
 - `store/offline.ts`：progress 记录新增 furthest 相关字段的存取（additive）。
 - `restorePosition`：按上述算法改。
 - Android：进度经 web 桥走同一链路；`android/contract.md` 契约如需新增桥方法，实现时核对 `android/scripts/check-shell.sh` 约束（预计不需要——Android 走 WebView 内的同一 JS 逻辑）。
@@ -159,9 +172,9 @@ ALTER TABLE reading_progress ADD COLUMN device_seq INTEGER NOT NULL DEFAULT 0;
 
 ## 测试要求
 
-- 服务器合并单测（`sync.ts`）：前进/持平/小步回退/显著倒退有证据/显著倒退无证据/重放检测/furthest 只增不减/时钟偏慢的前进写入/多设备并发/老客户端无新字段。
+- 服务器合并单测（`sync.ts`）：前进/持平/小步回退/显著倒退有证据/显著倒退无证据/重放检测（含 explicit 绕过、seq 重置后的退化路径）/furthest 只增不减/时钟偏慢的前进写入/多设备并发/老客户端无新字段/守门拒绝不计入 accepted 或 rejected。
 - 迁移回填测试：存量行 furthest 回填正确。
-- web 端：`restorePosition` 三分支、零写入抑制、seq 单调递增、explicit 标记的设置点。
+- web 端：`restorePosition` 三分支（本地领先开本地不弹窗/本地落后弹双选项/差距小直接跳）、零写入抑制、seq 单调递增且换账号不清零、explicit 标记的设置点（含恢复弹窗选择）。
 
 ## 留给实现者的决定
 
