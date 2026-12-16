@@ -185,7 +185,7 @@ export class MediaPlayer extends EventTarget {
     void this.resume();
   }
   get canRetryViaProxy() {
-    return this.active && !this.nativeActive && !this.playbackBlocked && !this.proxyFallback;
+    return this.active && !this.isLive && !this.nativeActive && !this.playbackBlocked && !this.proxyFallback;
   }
   retryViaProxy() {
     this.allowAutomaticFallback = true;
@@ -1071,7 +1071,8 @@ export class MediaPlayer extends EventTarget {
       const { default: Hls } = await import('hls.js');
       if (generation !== this.generation) return;
       this.destroyHls();
-      const instance = new Hls({ backBufferLength: 30 });
+      // 慢源首片可能有数 MB，默认 20s 分片超时会早于起播兜底误杀。
+      const instance = new Hls({ backBufferLength: 30, fragLoadingTimeOut: 45_000 });
       instance.loadSource(this.api.streamUrl(session));
       instance.attachMedia(this.media as HTMLVideoElement);
       instance.on(Hls.Events.ERROR, (_event, data) => {
@@ -1095,22 +1096,22 @@ export class MediaPlayer extends EventTarget {
     this.beginLivePlayback(generation);
   }
   private liveRetries = { network: 0, media: 0 };
-  private failLive() {
+  private failLive(message = '直播源暂时不可用，请换台重试。') {
     this.clearStartupTimer();
     this.destroyHls();
     this.loadingStatus = '';
     this.clickToPlay = false;
-    this.error = '直播源暂时不可用，请换台重试。';
+    this.error = message;
     this.changed();
   }
   private beginLivePlayback(generation: number) {
-    // 直播起播 10 秒兜底：死链不卡界面，直接错误卡换台。
+    // 直播起播 30 秒兜底：慢源首片可达数 MB，10 秒会误杀仍在下载的频道。
     this.clearStartupTimer();
     this.startupTimer = setTimeout(() => {
       if (generation !== this.generation || !this.active) return;
       this.media.pause();
-      this.failLive();
-    }, 10000);
+      this.failLive('直播源加载超时，请换台重试。');
+    }, 30000);
     const attempt = ++this.sourceAttempt;
     void this.media.play().catch(async (error: { name?: string }) => {
       if (generation !== this.generation || attempt !== this.sourceAttempt) return;

@@ -259,7 +259,7 @@ export function MediaLibraryCreate({
                   />
                 </label>
                 <p className="media-manager-note">
-                  填写 m3u / m3u8 订阅地址（http 或 https）。创建后立即刷新频道列表，播放经服务器代理转发。
+                  填写 m3u / m3u8 订阅地址（http 或 https）。创建后立即刷新并检测频道可用性，播放经服务器代理转发。
                 </p>
               </>
             ) : (

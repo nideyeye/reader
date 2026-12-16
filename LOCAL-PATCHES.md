@@ -203,7 +203,7 @@ git push --force-with-lease origin local-patches
      当成会话失效，一秒钟踢人回登录页。
      设计与威胁分析见 `docs/two-step-verification.md`。
 
-8. `feat(media): live tv channel`（直播频道，2026-12-15 上线，当前镜像 `reader-patched:20261215-5`）
+8. `feat(media): live tv channel`（直播频道，2026-12-15 上线，当前镜像 `reader-patched:20261215-6`）
    影音区第四频道「直播」，配置与样式对齐媒体库管理，仅 web（Android 属上游自建）：
    - 服务端：media.db 增量表 `live_sources/live_source_users/live_channels/live_sessions`；
      容错 m3u 解析（坏行、畸形 `%`、纯文本清单）；直播源 CRUD / 访问权限 / 刷新 / 频道列表 /
@@ -221,7 +221,20 @@ git push --force-with-lease origin local-patches
      管理列表里（可编辑/权限/立即刷新/删除）。
    - 实测：best-fan `cn_all.m3u8` 473 频道、刷新 713ms；抽测 10 频道 5 通/2 跳转/3 超时，仅 1 个给
      CORS 头、462/473 为 http——故播放主路径是服务端代理而非浏览器直连。
-   - 测试：服务端直播 35 项、Web 直播相关 39 项；全量相对基线无新增失败（预存环境失败未修）。
+   - 刷新校验（`reader-patched:20261215-5`）：线上实测外链清单 473 条中约四成已死，且清单标注的
+     `response-time` 过期，UI 按它排序把死链排在最前（央视频道前 12 全挂，点到的 4 个频道全是死链或
+     超时）。刷新改为并发探测每个频道清单（4s 超时、48 并发，仅保留返回 `#EXTM3U` 的频道），以实测
+     延迟替换标注并排序；全部探测失败时保留旧频道并报错。线上实测刷新 17.7s，保留 285/473 个频道，
+     公网经代理选集播放通过（只校验清单，极少数分片级死链仍可能起播失败）。
+   - 播放修复（`reader-patched:20261215-6`，经用户 Edge 真实页面排查）：公网经代理下载单个 TS 分片
+     仅约 450KB/s（CCTV14 5.5MB 首片超 10s），而直播起播 10s 兜底直接把仍在下载的频道判失败；
+     失败后 `VideoControls` 未订阅 `player.error`，页面停在无限加载而非错误卡。修复：起播兜底放宽到
+     30s（hls.js 分片超时 45s，超时文案区分加载超时）；`VideoControls` 订阅 error 实时渲染错误卡；
+     刷新校验追加首分片 Range 探测，过滤死分片与 <300kbps 音频线，并按实测码率升序排列（低码率频道
+     优先，适配阿里云小带宽）。线上刷新 25.7s 保留 275 个频道；浏览器实测湖南卫视 ~2.4s 起播并连续
+     播放 10s+（1280×720，无错误卡）。PWA 旧缓存的浏览器需点「新版本已准备好 → 立即更新」才加载新代码。
+     注意：高码率 HD 频道仍可能因服务器出口带宽不足而缓冲/失败。
+   - 测试：服务端直播 37 项、Web 直播相关 39 项；全量相对基线无新增失败（预存环境失败未修）。
    - 设计与计划：`docs/superpowers/specs/2026-12-15-live-tv-channel-design.md`、
      `docs/superpowers/plans/2026-12-15-live-tv-channel.md`。
 

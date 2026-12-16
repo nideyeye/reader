@@ -77,7 +77,7 @@ export function LiveManager({
               )}
               <button type="button" disabled={busy} onClick={() => onRefresh(source)}>
                 <Icon name="refresh" size={14} />
-                立即刷新
+                {busy ? '刷新中…' : '立即刷新'}
               </button>
             </footer>
           </div>

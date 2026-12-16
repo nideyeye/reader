@@ -292,7 +292,7 @@ test('分片透传 Range/206 与 Content-Range', async (t) => {
     lastRange = new Headers(init?.headers).get('range') ?? '';
     return new Response('SEG', {
       status: lastRange ? 206 : 200,
-      headers: { 'content-type': 'video/mp2t', ...(lastRange ? { 'content-range': 'bytes 0-3/1880' } : {}) },
+      headers: { 'content-type': 'video/mp2t', ...(lastRange ? { 'content-range': 'bytes 0-3/1880000' } : {}) },
     });
   }) as typeof fetch;
   t.after(() => {
@@ -319,7 +319,7 @@ test('分片透传 Range/206 与 Content-Range', async (t) => {
   const segPath = manifestReply.body.split('\n').find((line: string) => line.includes('/seg?'))!;
   const ranged = await instance.inject({ url: segPath, headers: { ...member, range: 'bytes=0-3' } });
   assert.equal(ranged.statusCode, 206);
-  assert.equal(ranged.headers['content-range'], 'bytes 0-3/1880');
+  assert.equal(ranged.headers['content-range'], 'bytes 0-3/1880000');
   assert.equal(ranged.body, 'SEG');
   assert.equal(lastRange, 'bytes=0-3');
 });

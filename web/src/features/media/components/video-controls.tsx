@@ -225,6 +225,13 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
     },
     () => player.clickToPlay,
   );
+  const error = useSyncExternalStore(
+    (notify) => {
+      player.addEventListener('change', notify);
+      return () => player.removeEventListener('change', notify);
+    },
+    () => player.error,
+  );
   const [tool, setTool] = useState<Tool | null>(null),
     [detail, setDetail] = useState<Detail | null>(null),
     [plot, setPlot] = useState(''),
@@ -453,7 +460,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           )}
         </div>
       )}
-      {player.error && (
+      {error && (
         <PlaybackProblem
           player={player}
           {...(item?.editions.length ? { onVersions: () => open('versions') } : {})}
@@ -620,9 +627,9 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
               </button>
             </>
           )}
-          {(player.error || notice) && (
+          {(error || notice) && (
             <p role="alert" className="media-error">
-              {player.error || notice}
+              {error || notice}
             </p>
           )}
         </ToolSheet>

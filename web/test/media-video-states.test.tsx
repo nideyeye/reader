@@ -75,6 +75,23 @@ it('opens recovery choices without restarting an expired session automatically',
   expect(versions).toHaveBeenCalledOnce();
   expect(p.play).not.toHaveBeenCalled();
 });
+it('shows a live error card as soon as the player reports the failure', async () => {
+  const api = { detail: vi.fn().mockResolvedValue(film()) } as unknown as MediaApi;
+  const p = Object.assign(player(), {
+    error: '',
+    isLive: true,
+    clickToPlay: false,
+    playbackRate: 1,
+    isWebVideo: false,
+  }) as unknown as MediaPlayer & { error: string };
+  await act(async () => render(<VideoControls api={api} player={p} />, root));
+  expect(root.querySelector('.media-playback-problem')).toBeNull();
+  await act(async () => {
+    p.error = '直播源暂时不可用，请换台重试。';
+    p.dispatchEvent(new Event('change'));
+  });
+  expect(root.querySelector('.media-playback-problem')?.textContent).toContain('直播源暂时不可用');
+});
 it('uses different icons for the episode list and the version switcher', async () => {
   const p = player();
   Object.defineProperty(p, 'currentPlaylist', {
