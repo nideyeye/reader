@@ -3482,7 +3482,10 @@ label.media-chapter-filter {
 }
 .media-video-stage {
   aspect-ratio: 16/9;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
   background: var(--color-black);
+  box-shadow: var(--shadow-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3498,11 +3501,13 @@ label.media-chapter-filter {
   display: block;
   max-width: none;
   max-height: none;
-  padding: var(--space-4) var(--space-5) var(--space-7);
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  padding: var(--space-5) var(--space-6) var(--space-6);
+  margin: var(--space-4) 0 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--media-paper);
+  box-shadow: var(--shadow-md);
+  box-sizing: border-box;
   overflow: visible;
 }
 .media-video-workspace button,
@@ -4882,6 +4887,7 @@ label.media-chapter-filter {
   width: 100%;
   aspect-ratio: auto;
   border-radius: 0 !important;
+  box-shadow: none;
 }
 .media-player:fullscreen .media-video-stage .artplayer-host video {
   max-height: none;
