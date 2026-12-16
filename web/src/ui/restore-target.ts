@@ -37,6 +37,7 @@ export function chooseRestoreTarget(
   const localBehind = local !== undefined && target.percentage > local.percentage;
   // A device still at the start (or merely at a stale 0% record) has no position
   // worth preserving — it follows the server without a question.
-  const askUser = target !== local && localBehind && target.percentage - local.percentage > eps && local.percentage > eps;
+  const askUser =
+    target !== local && localBehind && target.percentage - local.percentage > eps && local.percentage > eps;
   return { target, askUser, localBehind };
 }

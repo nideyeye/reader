@@ -2396,11 +2396,11 @@ export class ReaderScreen {
           sessionSeconds: this.readingTime.sessionSeconds(book.id),
         });
         void this.options.sync.schedule();
-        await jumpTo(keep, false);
-        return;
+        if (await jumpTo(keep, false)) return;
+      } else {
+        // 'furthest' or a dismissed dialog (✕/Esc) both take the server's position.
+        if (await jumpTo(decision.target, true)) return;
       }
-      // 'furthest' or a dismissed dialog (✕/Esc) both take the server's position.
-      if (await jumpTo(decision.target, true)) return;
     } else {
       const elsewhere = local !== undefined && decision.target.locator !== local.locator;
       if (await jumpTo(decision.target, elsewhere)) return;
@@ -2879,6 +2879,7 @@ export class ReaderScreen {
     if (!view || this.navigating || this.chrome.refreshing || this.chrome.switching) return;
     const book = this.book;
     if (!book) return;
+    this.pendingExplicit = true; // 目录/笔记/搜索的跳转是用户显式指令（restore 回退复用本方法，无害）
 
     const local = view.indexOfSection(sectionRef);
 
@@ -3002,6 +3003,7 @@ export class ReaderScreen {
   private async goToChapter(delta: 1 | -1): Promise<void> {
     const view = this.view;
     if (!view || this.navigating || this.chrome.refreshing || this.chrome.switching) return;
+    this.pendingExplicit = true; // 上一章/下一章按钮与 [ ] 键是用户显式指令
     // The *whole-book* position, not the window-local index: `sectionCount` is
     // the loaded window's length (forty chapters, or one comic volume), so a
     // reader at the last chapter of a window would be told "已经是最后一章" while
@@ -3066,6 +3068,7 @@ export class ReaderScreen {
     const view = this.view;
     const book = this.book;
     if (!view || !book) return;
+    this.pendingExplicit = true; // 章节拖动条是用户显式指令
     // The local index of a whole-book position, when the loaded window holds it.
     // Resolved by arithmetic against the window's offset rather than by looking a
     // reference up: a section id is the server's, and a whole-book position is

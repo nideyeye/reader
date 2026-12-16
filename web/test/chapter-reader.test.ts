@@ -38,7 +38,13 @@ const book: Book = {
   updatedAt: 1,
 };
 const session: Session = {
-  user: { id: 'u1', username: 'one', displayName: '一', role: 'member', createdAt: 0 },
+  user: {
+    id: 'u1',
+    username: 'one',
+    displayName: '一',
+    role: 'member',
+    createdAt: 0,
+  },
   accessToken: 'access',
   accessTokenExpiresAt: 9e15,
   refreshToken: 'refresh',
@@ -65,12 +71,23 @@ function content(ids: string[], revision = 'r1'): BookContent {
 }
 
 function manifest(value: BookContent): Manifest {
-  return { book, contentUrl: '', coverUrl: null, files: [], ...value, content: value };
+  return {
+    book,
+    contentUrl: '',
+    coverUrl: null,
+    files: [],
+    ...value,
+    content: value,
+  };
 }
 
 beforeAll(() => {
   window.matchMedia ??= () =>
-    ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+    ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }) as unknown as MediaQueryList;
   window.scrollTo = () => {};
   HTMLDialogElement.prototype.showModal ??= function () {
     this.setAttribute('open', '');
@@ -110,7 +127,12 @@ async function setup(kv = new MemoryKv(), blobs = new MemoryBlobs(), userId = 'u
   await offline.setScope(publicationScope(server, userId));
   const onSignedOut = vi.fn();
   const sync = {
-    status: () => ({ state: 'idle', pending: false, message: '', lastSyncAt: null }),
+    status: () => ({
+      state: 'idle',
+      pending: false,
+      message: '',
+      lastSyncAt: null,
+    }),
     onStatus: () => () => undefined,
     schedule: vi.fn(),
   } as unknown as SyncEngine;
@@ -140,7 +162,14 @@ function serve(transport: FakeTransport, current: BookContent, next = current) {
           hits: current.items.map((item) => ({
             title: item.title,
             excerpt: '正文',
-            anchor: { sectionId: item.href, start: 0, end: 2, quote: '正文', prefix: '', suffix: '' },
+            anchor: {
+              sectionId: item.href,
+              start: 0,
+              end: 2,
+              quote: '正文',
+              prefix: '',
+              suffix: '',
+            },
           })),
           scanned: current.total,
           total: current.total,
@@ -151,7 +180,11 @@ function serve(transport: FakeTransport, current: BookContent, next = current) {
     if (request.url.endsWith('/refresh')) return { status: 200, headers: {}, json: next };
     if (request.url.includes('/assets?')) {
       const ref = new URL(request.url, 'http://test').searchParams.get('ref');
-      return { status: 200, headers: {}, bytes: new TextEncoder().encode(`${ref}\n\n<script>alert(1)</script> 正文`) };
+      return {
+        status: 200,
+        headers: {},
+        bytes: new TextEncoder().encode(`${ref}\n\n<script>alert(1)</script> 正文`),
+      };
     }
     return { status: 200, headers: {}, json: { progress: null } };
   });
@@ -177,7 +210,10 @@ describe('PDF reading', () => {
           },
         };
       if (request.method === 'HEAD')
-        return { status: 200, headers: { 'content-length': '1000000', 'accept-ranges': 'bytes' } };
+        return {
+          status: 200,
+          headers: { 'content-length': '1000000', 'accept-ranges': 'bytes' },
+        };
       return { status: 200, headers: {}, json: { progress: null } };
     });
   }
@@ -190,7 +226,10 @@ describe('PDF reading', () => {
       env.transport.requests.filter((request) => request.url.endsWith('/content')).map((request) => request.method),
     ).toEqual(['HEAD']);
     expect(openPdf).toHaveBeenLastCalledWith(
-      expect.objectContaining({ length: 1000000, readRange: expect.any(Function) }),
+      expect.objectContaining({
+        length: 1000000,
+        readRange: expect.any(Function),
+      }),
       expect.any(AbortSignal),
     );
     expect(body(env.screen)?.querySelector('canvas')).not.toBeNull();
@@ -207,7 +246,10 @@ describe('PDF reading', () => {
     servePdf(env.transport);
     await act(async () => env.screen.open({ ...book, format: 'pdf' }));
     const screen = env.screen as unknown as {
-      chrome: { toc: Array<{ id: string; label: string; depth: number }>; pdfMode: string };
+      chrome: {
+        toc: Array<{ id: string; label: string; depth: number }>;
+        pdfMode: string;
+      };
       searchSections(signal: AbortSignal): AsyncGenerator<{ id: string; title: string; text: string }>;
     };
     await vi.waitFor(() =>
@@ -260,10 +302,16 @@ describe('PDF reading', () => {
     };
     env.transport.respondWith((request) => {
       if (request.url.endsWith('/view-mode')) {
-        const body = JSON.parse(String(request.body)) as { pdfMode: 'pdfjs' | 'enhanced' };
+        const body = JSON.parse(String(request.body)) as {
+          pdfMode: 'pdfjs' | 'enhanced';
+        };
         viewModes.push(body.pdfMode);
         mode = body.pdfMode;
-        return { status: 200, headers: {}, json: { pdfMode: mode, chosen: mode, defaultPdfMode: 'pdfjs' } };
+        return {
+          status: 200,
+          headers: {},
+          json: { pdfMode: mode, chosen: mode, defaultPdfMode: 'pdfjs' },
+        };
       }
       if (request.url.endsWith('/manifest'))
         return {
@@ -278,13 +326,20 @@ describe('PDF reading', () => {
           },
         };
       if (request.method === 'HEAD')
-        return { status: 200, headers: { 'content-length': '1000000', 'accept-ranges': 'bytes' } };
+        return {
+          status: 200,
+          headers: { 'content-length': '1000000', 'accept-ranges': 'bytes' },
+        };
       if (request.url.includes('/assets?')) {
         const ref = new URL(request.url, 'http://one.test').searchParams.get('ref')!;
         const html = ref.includes('part0001')
           ? '<p><span class="pdf-page" id="pdf-page-3"></span>第二章从第三页开始。</p>'
           : '<p><span class="pdf-page" id="pdf-page-1"></span>第一章。</p>';
-        return { status: 200, headers: {}, bytes: new TextEncoder().encode(html) };
+        return {
+          status: 200,
+          headers: {},
+          bytes: new TextEncoder().encode(html),
+        };
       }
       return { status: 200, headers: {}, json: { progress: null } };
     });
@@ -331,7 +386,10 @@ describe('PDF reading', () => {
           },
         };
       if (request.method === 'HEAD')
-        return { status: 200, headers: { 'content-length': '1000000', 'accept-ranges': 'bytes' } };
+        return {
+          status: 200,
+          headers: { 'content-length': '1000000', 'accept-ranges': 'bytes' },
+        };
       return { status: 200, headers: {}, json: { progress: null } };
     });
     await act(async () => env.screen.open({ ...book, format: 'pdf' }));
@@ -399,7 +457,12 @@ describe('chapter publication reading', () => {
   it.each([
     {
       name: '本地百分比更高时跟随本地（时间戳不作数）',
-      local: { locator: 'r1:0.0000:chapter:a', percentage: 0.7, chapterTitle: 'a', updatedAt: 30 },
+      local: {
+        locator: 'r1:0.0000:chapter:a',
+        percentage: 0.7,
+        chapterTitle: 'a',
+        updatedAt: 30,
+      },
       chapter: 'a',
     },
   ])('opens the highest-percentage position: $name', async ({ local, chapter }) => {
@@ -413,7 +476,12 @@ describe('chapter publication reading', () => {
       updatedAt: local.updatedAt,
     });
     env.transport.respondWith((request) => {
-      if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(content(['a', 'b'])) };
+      if (request.url.endsWith('/manifest'))
+        return {
+          status: 200,
+          headers: {},
+          json: manifest(content(['a', 'b'])),
+        };
       if (request.url.includes('/assets?'))
         return {
           status: 200,
@@ -439,7 +507,7 @@ describe('chapter publication reading', () => {
     expect(body(env.screen)?.textContent).toContain(`resource:r1:${chapter}`);
   });
 
-  it('asks instead of silently jumping when the server leads a device that has read somewhere', async () => {
+  it('the restore dialog keeps the local position with an explicit write when chosen', async () => {
     const env = await setup();
     serve(env.transport, content(['a', 'b']));
     await env.offline.setProgress({
@@ -451,7 +519,12 @@ describe('chapter publication reading', () => {
       updatedAt: 30,
     });
     env.transport.respondWith((request) => {
-      if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(content(['a', 'b'])) };
+      if (request.url.endsWith('/manifest'))
+        return {
+          status: 200,
+          headers: {},
+          json: manifest(content(['a', 'b'])),
+        };
       if (request.url.includes('/assets?'))
         return {
           status: 200,
@@ -476,9 +549,55 @@ describe('chapter publication reading', () => {
     const opening = env.screen.open(book);
     // 两个百分比都写在按钮上，选择即知情同意。
     await vi.waitFor(() => expect(clickable(env.screen, '跳到最远（50%）')).toBeDefined());
-    await click(env.screen, '跳到最远（50%）');
+    await click(env.screen, '从本设备位置（40%）继续');
     await opening;
-    expect(body(env.screen)?.textContent).toContain('resource:r1:b');
+    expect(body(env.screen)?.textContent).toContain('resource:r1:a');
+    // 选择即显式指令：立即推送，本设备位置即时生效且其他设备可见。
+    const progress = env.offline.progressFor(book.id)!;
+    expect(progress.locator).toContain('chapter:a');
+    expect(progress.explicit).toBe(true);
+  });
+
+  it('marks a TOC jump as an explicit user command on the next progress write', async () => {
+    const env = await setup();
+    env.transport.respondWith((request) => {
+      if (request.url.endsWith('/manifest'))
+        return {
+          status: 200,
+          headers: {},
+          json: manifest(content(['a', 'b'])),
+        };
+      if (request.url.includes('/assets?'))
+        return {
+          status: 200,
+          headers: {},
+          bytes: new TextEncoder().encode(new URL(request.url, 'http://one.test').searchParams.get('ref')!),
+        };
+      return {
+        status: 200,
+        headers: {},
+        json: {
+          progress: {
+            bookId: book.id,
+            locator: 'r1:0.0000:chapter:b',
+            percentage: 0.5,
+            chapterTitle: 'b',
+            device: 'new phone',
+            updatedAt: 20,
+          },
+        },
+      };
+    });
+    await env.screen.open(book);
+    // 目录跳回前面的章节是用户显式指令：下一次进度写入必须携带 explicit，
+    // 服务器守门据此立即放行这次倒退（否则要等 2 分钟停留时长）。
+    await click(env.screen, '目录');
+    await click(env.screen, 'a');
+    await vi.waitFor(() => expect(body(env.screen)?.textContent).toContain('resource:r1:a'));
+    await env.screen.flushProgress();
+    const progress = env.offline.progressFor(book.id)!;
+    expect(progress.locator).toContain('chapter:a');
+    expect(progress.explicit).toBe(true);
   });
 
   it('flushes the visible chapter before app background sync, without waiting for the reading debounce', async () => {
@@ -494,7 +613,11 @@ describe('chapter publication reading', () => {
         savedLocator = persisted.current.progress[book.id]?.locator;
       }),
     };
-    await App.prototype.flush.call({ reader: env.screen, offline: env.offline, sync } as unknown as App);
+    await App.prototype.flush.call({
+      reader: env.screen,
+      offline: env.offline,
+      sync,
+    } as unknown as App);
     expect(sync.flush).toHaveBeenCalledOnce();
     expect(savedLocator).toContain('chapter:a');
     expect(env.offline.current.progress[book.id]?.locator).toContain('chapter:a');
@@ -544,7 +667,15 @@ describe('chapter publication reading', () => {
     });
     await env.screen.open(
       book,
-      'rt1:' + JSON.stringify({ sectionId: 'chapter:b', start: 0, end: 4, quote: '不在书里', prefix: '', suffix: '' }),
+      'rt1:' +
+        JSON.stringify({
+          sectionId: 'chapter:b',
+          start: 0,
+          end: 4,
+          quote: '不在书里',
+          prefix: '',
+          suffix: '',
+        }),
     );
     expect(body(env.screen)?.textContent).toContain('resource:r1:b');
     expect(document.body.textContent).toContain('原文位置已变化');
@@ -555,7 +686,12 @@ describe('chapter publication reading', () => {
     let failSwitch = true;
     env.transport.respondWith((request) => {
       if (request.url.endsWith('/source-options')) return { status: 200, headers: {}, json: { canSwitch: true } };
-      if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(content(['a', 'b'])) };
+      if (request.url.endsWith('/manifest'))
+        return {
+          status: 200,
+          headers: {},
+          json: manifest(content(['a', 'b'])),
+        };
       if (request.url.endsWith('/alternatives'))
         return {
           status: 200,
@@ -584,11 +720,25 @@ describe('chapter publication reading', () => {
           }),
         };
       if (request.url.endsWith('/switch-preview'))
-        return { status: 200, headers: {}, json: { chapters: [{ id: 'x', title: '另一个章节' }] } };
+        return {
+          status: 200,
+          headers: {},
+          json: { chapters: [{ id: 'x', title: '另一个章节' }] },
+        };
       if (request.url.endsWith('/switch-source'))
         return failSwitch
-          ? { status: 502, headers: {}, json: { error: { code: 'SOURCE_ERROR', message: '正文获取失败' } } }
-          : { status: 200, headers: {}, json: { content: content(['x', 'y'], 'r2'), href: 'chapter:x' } };
+          ? {
+              status: 502,
+              headers: {},
+              json: {
+                error: { code: 'SOURCE_ERROR', message: '正文获取失败' },
+              },
+            }
+          : {
+              status: 200,
+              headers: {},
+              json: { content: content(['x', 'y'], 'r2'), href: 'chapter:x' },
+            };
       if (request.url.includes('/assets?'))
         return {
           status: 200,
@@ -687,7 +837,12 @@ describe('chapter publication reading', () => {
       '<h2>插图章节</h2><p>含有<strong>强调</strong>的正文。</p><img alt="插图" src="data:image/png;base64,iVBORw0KGgo=">';
     first.transport.respondWith((request) => {
       if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(rich) };
-      if (request.url.includes('/assets?')) return { status: 200, headers: {}, bytes: new TextEncoder().encode(html) };
+      if (request.url.includes('/assets?'))
+        return {
+          status: 200,
+          headers: {},
+          bytes: new TextEncoder().encode(html),
+        };
       return { status: 200, headers: {}, json: { progress: null } };
     });
     await first.screen.open(book);
@@ -759,7 +914,11 @@ describe('chapter publication reading', () => {
       if (request.url.includes('/assets?')) {
         started();
         await bodyGate;
-        return { status: 200, headers: {}, bytes: new TextEncoder().encode('delayed private chapter') };
+        return {
+          status: 200,
+          headers: {},
+          bytes: new TextEncoder().encode('delayed private chapter'),
+        };
       }
       return { status: 200, headers: {}, json: { progress: null } };
     });
@@ -883,11 +1042,23 @@ it('refreshes only the current chapter, updates offline cache and preserves text
     if (request.url.endsWith('/refresh-chapter')) {
       refreshes++;
       return fail
-        ? { status: 502, headers: {}, json: { error: { code: 'SOURCE_ERROR', message: 'offline' } } }
-        : { status: 200, headers: {}, bytes: new TextEncoder().encode('已更新的章节正文') };
+        ? {
+            status: 502,
+            headers: {},
+            json: { error: { code: 'SOURCE_ERROR', message: 'offline' } },
+          }
+        : {
+            status: 200,
+            headers: {},
+            bytes: new TextEncoder().encode('已更新的章节正文'),
+          };
     }
     if (request.url.includes('/assets?'))
-      return { status: 200, headers: {}, bytes: new TextEncoder().encode('原来的正文') };
+      return {
+        status: 200,
+        headers: {},
+        bytes: new TextEncoder().encode('原来的正文'),
+      };
     return { status: 200, headers: {}, json: {} };
   });
   await env.screen.open(book);
@@ -920,7 +1091,16 @@ describe('legacy offline migration', () => {
       updatedAt: 1,
     });
     await legacy.upsertNotes([
-      { id: 'n', bookId: 'b', locator: 'x', type: 'note', text: '待同步', comment: '', color: '', updatedAt: 1 },
+      {
+        id: 'n',
+        bookId: 'b',
+        locator: 'x',
+        type: 'note',
+        text: '待同步',
+        comment: '',
+        color: '',
+        updatedAt: 1,
+      },
     ]);
     await legacy.deleteNote('old');
     const backup = await kv.get('reader.offline.v1');
@@ -951,7 +1131,12 @@ it.each([undefined, null])('opens tools with %s manifest metadata', async (metad
   const cache = new PublicationCache(env.platform.kv, env.platform.blobs, publicationScope(env.api.baseUrl, 'u1'));
   env.transport.respondWith((request) => {
     if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: incomplete };
-    if (request.url.includes('/assets?')) return { status: 200, headers: {}, bytes: new TextEncoder().encode('正文') };
+    if (request.url.includes('/assets?'))
+      return {
+        status: 200,
+        headers: {},
+        bytes: new TextEncoder().encode('正文'),
+      };
     return { status: 200, headers: {}, json: { progress: null } };
   });
   await env.screen.open(book);
@@ -962,7 +1147,11 @@ it.each([undefined, null])('opens tools with %s manifest metadata', async (metad
   expect(env.offline.notesFor(book.id)).toEqual([]);
   await click(env.screen, '添加当前位置书签');
   await vi.waitFor(() => expect(env.offline.notesFor(book.id)).toHaveLength(1));
-  expect(env.offline.notesFor(book.id)[0]).toMatchObject({ bookId: book.id, text: book.title, type: 'bookmark' });
+  expect(env.offline.notesFor(book.id)[0]).toMatchObject({
+    bookId: book.id,
+    text: book.title,
+    type: 'bookmark',
+  });
   expect((await cache.manifest(book.id))?.book).toEqual(book);
 });
 
@@ -1117,8 +1306,14 @@ it('in scroll mode, pulling on past the end of a chapter opens the next one, and
   const host = env.screen.element.querySelector('book-content') as HTMLElement;
   // jsdom lays nothing out: scrollTop 0 of a 0-high flow is both edges at once.
   const touch = (type: string, y: number) => {
-    const event = new Event(type, { bubbles: true }) as Event & { touches: unknown[]; changedTouches: unknown[] };
-    Object.assign(event, { touches: type === 'touchend' ? [] : [{ clientY: y }], changedTouches: [{ clientY: y }] });
+    const event = new Event(type, { bubbles: true }) as Event & {
+      touches: unknown[];
+      changedTouches: unknown[];
+    };
+    Object.assign(event, {
+      touches: type === 'touchend' ? [] : [{ clientY: y }],
+      changedTouches: [{ clientY: y }],
+    });
     host.dispatchEvent(event);
   };
   touch('touchstart', 500);
@@ -1236,15 +1431,28 @@ describe('chapters spanning several files (#750)', () => {
     env.transport.respondWith((request) => {
       const url = new URL(request.url, 'http://test');
       if (url.pathname.endsWith('/manifest'))
-        return { status: 200, headers: {}, json: { ...manifest(windowOf(0)), book: epub } };
+        return {
+          status: 200,
+          headers: {},
+          json: { ...manifest(windowOf(0)), book: epub },
+        };
       if (url.pathname.endsWith('/items'))
-        return { status: 200, headers: {}, json: windowOf(Number(url.searchParams.get('group') ?? 0)) };
+        return {
+          status: 200,
+          headers: {},
+          json: windowOf(Number(url.searchParams.get('group') ?? 0)),
+        };
       if (url.pathname.endsWith('/toc'))
         return {
           status: 200,
           headers: {},
           json: {
-            toc: [...starts].map((seq) => ({ href: `xhtml:c${seq}`, title: titles[seq], level: 0, spine: seq })),
+            toc: [...starts].map((seq) => ({
+              href: `xhtml:c${seq}`,
+              title: titles[seq],
+              level: 0,
+              spine: seq,
+            })),
           },
         };
       if (url.pathname.endsWith('/assets')) {
@@ -1268,7 +1476,12 @@ describe('chapters spanning several files (#750)', () => {
       await act(async () => button(label).click());
       await vi.waitFor(() => expect(onScreen()).toBe(expected));
     };
-    const view = () => (env.screen as unknown as { view: { open(index: number, offset: number): Promise<void> } }).view;
+    const view = () =>
+      (
+        env.screen as unknown as {
+          view: { open(index: number, offset: number): Promise<void> };
+        }
+      ).view;
     return { env, onScreen, button, step, view };
   }
 

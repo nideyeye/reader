@@ -121,7 +121,10 @@ async function register(username: string, password = 'password123'): Promise<Ses
     payload: { username, password },
   });
   assert.equal(res.statusCode, 201, res.body);
-  const body = res.json() as { session: { accessToken: string }; user: { id: string } };
+  const body = res.json() as {
+    session: { accessToken: string };
+    user: { id: string };
+  };
   return { token: body.session.accessToken, userId: body.user.id };
 }
 
@@ -150,7 +153,11 @@ async function createUser(username: string, password = 'password123'): Promise<S
 
 test('first account becomes admin, later public registrations are refused', async () => {
   const first = await register('owner');
-  const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(first.token) });
+  const me = await app.inject({
+    method: 'GET',
+    url: '/api/v1/auth/me',
+    headers: auth(first.token),
+  });
   assert.equal((me.json() as { user: { role: string } }).user.role, 'admin');
 
   const second = await app.inject({
@@ -188,7 +195,11 @@ test('book identity survives a rename and a move', async () => {
   assert.equal(rows.length, 1, 'rename must not create a second book');
   assert.equal(rows[0]!.id, before.id, 'identity must be preserved across a rename');
   assert.equal(
-    (ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM book_files') ?? { n: 0 }).n,
+    (
+      ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM book_files') ?? {
+        n: 0,
+      }
+    ).n,
     1,
     'the stale file row must be pruned',
   );
@@ -236,7 +247,11 @@ test('progress and notes survive a library re-organisation', async () => {
 test('duplicate copies collapse into one book', async () => {
   // Generate once: ZIP headers include timestamps, so re-generating an EPUB
   // is not a byte-identical copy when this suite crosses a clock boundary.
-  const bytes = await makeEpub({ id: 'urn:test:duplicate-copy', title: '副本测试', creator: '测试作者' });
+  const bytes = await makeEpub({
+    id: 'urn:test:duplicate-copy',
+    title: '副本测试',
+    creator: '测试作者',
+  });
   await writeFile(join(booksDir, '副本原书.epub'), bytes);
   await ctx.scanner.scan();
   const before = ctx.db.all<{ id: string }>('SELECT id FROM books');
@@ -279,13 +294,21 @@ test('manual metadata is never overwritten by a rescan, and can be undone', asyn
     payload: { title: '三体（修订版）', tags: '科幻,雨果奖' },
   });
   assert.equal(patched.statusCode, 200);
-  const patchedBook = (patched.json() as { book: { title: string; tags: string[]; manualFields: string[] } }).book;
+  const patchedBook = (
+    patched.json() as {
+      book: { title: string; tags: string[]; manualFields: string[] };
+    }
+  ).book;
   assert.equal(patchedBook.title, '三体（修订版）');
   assert.deepEqual(patchedBook.tags, ['科幻', '雨果奖']);
   assert.ok(patchedBook.manualFields.includes('title'));
 
   await ctx.scanner.scan();
-  const afterScan = await app.inject({ method: 'GET', url: `/api/v1/books/${book.id}`, headers: auth(owner.token) });
+  const afterScan = await app.inject({
+    method: 'GET',
+    url: `/api/v1/books/${book.id}`,
+    headers: auth(owner.token),
+  });
   assert.equal(
     (afterScan.json() as { book: { title: string } }).book.title,
     '三体（修订版）',
@@ -315,7 +338,11 @@ test('members cannot reach admin endpoints', async () => {
     ['POST', '/api/v1/library/scan'],
     ['GET', '/api/v1/admin/users'],
   ] as const) {
-    const res = await app.inject({ method, url, headers: auth(memberToken.token) });
+    const res = await app.inject({
+      method,
+      url,
+      headers: auth(memberToken.token),
+    });
     assert.equal(res.statusCode, 403, `${method} ${url} must be admin-only`);
   }
 });
@@ -327,14 +354,28 @@ test('PUT progress keeps stored client_id and device_seq when fields absent', as
     method: 'PUT',
     url: `/api/v1/sync/progress/${book.id}`,
     headers: auth(owner.token),
-    payload: { locator: 'ch1', percentage: 0.8, chapterTitle: 'one', device: 'a', updatedAt: 1000, clientId: 'c1', seq: 7 },
+    payload: {
+      locator: 'ch1',
+      percentage: 0.8,
+      chapterTitle: 'one',
+      device: 'a',
+      updatedAt: 1000,
+      clientId: 'c1',
+      seq: 7,
+    },
   });
   assert.equal(first.statusCode, 200, first.body);
   const second = await app.inject({
     method: 'PUT',
     url: `/api/v1/sync/progress/${book.id}`,
     headers: auth(owner.token),
-    payload: { locator: 'ch2', percentage: 0.85, chapterTitle: 'two', device: 'a', updatedAt: 2000 },
+    payload: {
+      locator: 'ch2',
+      percentage: 0.85,
+      chapterTitle: 'two',
+      device: 'a',
+      updatedAt: 2000,
+    },
   });
   assert.equal(second.statusCode, 200, second.body);
   const row = ctx.db.get<{ client_id: string; device_seq: number }>(
@@ -349,7 +390,8 @@ test('PUT progress keeps stored client_id and device_seq when fields absent', as
   ctx.db.run('DELETE FROM reading_progress WHERE user_id = ? AND book_id = ?', owner.userId, book.id);
 });
 
-test('per-user state is isolated', async () => {  const owner = await login('owner');
+test('per-user state is isolated', async () => {
+  const owner = await login('owner');
   const member = await login('family');
   const book = ctx.db.get<{ id: string }>('SELECT id FROM books')!;
 
@@ -383,7 +425,12 @@ test('per-user state is isolated', async () => {  const owner = await login('own
     method: 'POST',
     url: '/api/v1/notes',
     headers: auth(owner.token),
-    payload: { bookId: book.id, type: 'note', locator: 'x', text: 'owner only' },
+    payload: {
+      bookId: book.id,
+      type: 'note',
+      locator: 'x',
+      text: 'owner only',
+    },
   });
   const memberNotes = await app.inject({
     method: 'GET',
@@ -430,7 +477,11 @@ test('a stale offline device cannot roll back newer progress', async () => {
     },
   });
 
-  const view = await app.inject({ method: 'GET', url: `/api/v1/sync/progress/${book.id}`, headers: auth(owner.token) });
+  const view = await app.inject({
+    method: 'GET',
+    url: `/api/v1/sync/progress/${book.id}`,
+    headers: auth(owner.token),
+  });
   assert.equal((view.json() as { progress: { locator: string } }).progress.locator, 'fresh');
 });
 
@@ -439,31 +490,71 @@ test('progress history keeps the places a write replaced, one entry per stretch 
   const member = await login('family');
   const book = ctx.db.get<{ id: string }>('SELECT id FROM books')!;
   const push = (
-    items: Array<{ locator: string; percentage: number; chapterTitle: string; device: string; updatedAt: number }>,
+    items: Array<{
+      locator: string;
+      percentage: number;
+      chapterTitle: string;
+      device: string;
+      updatedAt: number;
+    }>,
     token = owner.token,
   ) =>
     app.inject({
       method: 'POST',
       url: '/api/v1/sync',
       headers: auth(token),
-      payload: { progress: items.map((item) => ({ bookId: book.id, ...item })) },
+      payload: {
+        progress: items.map((item) => ({ bookId: book.id, ...item })),
+      },
     });
   const minute = 60_000,
     base = 1_000_000_000_000;
   // Reading on through chapter 3 on the phone: one entry that moves forward.
-  await push([{ locator: 'c3-a', percentage: 0.3, chapterTitle: '第三章', device: 'phone', updatedAt: base }]);
   await push([
-    { locator: 'c3-b', percentage: 0.31, chapterTitle: '第三章', device: 'phone', updatedAt: base + minute },
+    {
+      locator: 'c3-a',
+      percentage: 0.3,
+      chapterTitle: '第三章',
+      device: 'phone',
+      updatedAt: base,
+    },
+  ]);
+  await push([
+    {
+      locator: 'c3-b',
+      percentage: 0.31,
+      chapterTitle: '第三章',
+      device: 'phone',
+      updatedAt: base + minute,
+    },
   ]);
   // A mistapped 目录 entry jumps to chapter 40: a new entry, and chapter 3 stays restorable.
   await push([
-    { locator: 'c40', percentage: 0.9, chapterTitle: '第四十章', device: 'phone', updatedAt: base + 2 * minute },
+    {
+      locator: 'c40',
+      percentage: 0.9,
+      chapterTitle: '第四十章',
+      device: 'phone',
+      updatedAt: base + 2 * minute,
+    },
   ]);
   // A stale tablet loses the merge, but where it was is history too.
-  await push([{ locator: 'c2', percentage: 0.2, chapterTitle: '第二章', device: 'tablet', updatedAt: base - minute }]);
+  await push([
+    {
+      locator: 'c2',
+      percentage: 0.2,
+      chapterTitle: '第二章',
+      device: 'tablet',
+      updatedAt: base - minute,
+    },
+  ]);
   const read = async (token = owner.token) =>
     (
-      await app.inject({ method: 'GET', url: `/api/v1/sync/progress/${book.id}/history`, headers: auth(token) })
+      await app.inject({
+        method: 'GET',
+        url: `/api/v1/sync/progress/${book.id}/history`,
+        headers: auth(token),
+      })
     ).json() as { history: Array<{ locator: string; device: string }> };
   // Newest first; earlier tests in this file left older entries for the same book behind.
   assert.deepEqual(
@@ -510,11 +601,21 @@ test('deleting a note leaves a tombstone that a stale device cannot undo', async
     method: 'POST',
     url: '/api/v1/notes',
     headers: auth(owner.token),
-    payload: { bookId: book.id, type: 'highlight', locator: 'l1', text: 'highlight', comment: 'note' },
+    payload: {
+      bookId: book.id,
+      type: 'highlight',
+      locator: 'l1',
+      text: 'highlight',
+      comment: 'note',
+    },
   });
   const noteId = (created.json() as { note: { id: string } }).note.id;
 
-  await app.inject({ method: 'DELETE', url: `/api/v1/notes/${noteId}`, headers: auth(owner.token) });
+  await app.inject({
+    method: 'DELETE',
+    url: `/api/v1/notes/${noteId}`,
+    headers: auth(owner.token),
+  });
   await app.inject({
     method: 'POST',
     url: '/api/v1/sync',
@@ -535,7 +636,11 @@ test('deleting a note leaves a tombstone that a stale device cannot undo', async
     },
   });
 
-  const list = await app.inject({ method: 'GET', url: `/api/v1/notes?bookId=${book.id}`, headers: auth(owner.token) });
+  const list = await app.inject({
+    method: 'GET',
+    url: `/api/v1/notes?bookId=${book.id}`,
+    headers: auth(owner.token),
+  });
   // Earlier tests leave their own notes on this book, so assert on the record
   // under test rather than on the whole collection.
   const notes = (list.json() as { notes: Array<{ id: string }> }).notes;
@@ -564,9 +669,18 @@ test('malformed and oversized sync payloads are rejected cleanly', async () => {
   assert.equal(empty.statusCode, 400);
 
   const huge = {
-    notes: Array.from({ length: 5001 }, (_, i) => ({ id: `n${i}`, bookId: 'x', updatedAt: 1 })),
+    notes: Array.from({ length: 5001 }, (_, i) => ({
+      id: `n${i}`,
+      bookId: 'x',
+      updatedAt: 1,
+    })),
   };
-  const res = await app.inject({ method: 'POST', url: '/api/v1/sync', headers: auth(owner.token), payload: huge });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/sync',
+    headers: auth(owner.token),
+    payload: huge,
+  });
   assert.equal(res.statusCode, 400);
   assert.equal((res.json() as { error: { code: string } }).error.code, 'BATCH_TOO_LARGE');
 });
@@ -579,11 +693,19 @@ test('malformed authentication and sync fields return client errors', async () =
     { username: 'owner', password: [] },
     { username: 'owner', password: 'x'.repeat(1025) },
   ]) {
-    const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload,
+    });
     assert.equal(response.statusCode, 400);
   }
   for (const action of ['refresh', 'logout']) {
-    const response = await app.inject({ method: 'POST', url: `/api/v1/auth/${action}`, payload: { refreshToken: {} } });
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/auth/${action}`,
+      payload: { refreshToken: {} },
+    });
     assert.equal(response.statusCode, 400);
   }
   for (const payload of [
@@ -592,7 +714,12 @@ test('malformed authentication and sync fields return client errors', async () =
     { notes: [{ bookId: book.id, id: 'invalid-note', deleted: 'false' }] },
     { since: -1, progress: [] },
   ]) {
-    const response = await app.inject({ method: 'POST', url: '/api/v1/sync', headers: auth(owner.token), payload });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/sync',
+      headers: auth(owner.token),
+      payload,
+    });
     assert.equal(response.statusCode, 400);
   }
   for (const since of ['123oops', '-1', '1.5', '9007199254740992']) {
@@ -607,17 +734,28 @@ test('malformed authentication and sync fields return client errors', async () =
 
 test('sync pushes return only changes after the supplied server cursor', async () => {
   const owner = await login('owner');
-  const before = await app.inject({ method: 'GET', url: '/api/v1/sync?since=0', headers: auth(owner.token) });
+  const before = await app.inject({
+    method: 'GET',
+    url: '/api/v1/sync?since=0',
+    headers: auth(owner.token),
+  });
   const since = (before.json() as { serverTime: number }).serverTime;
   const book = ctx.db.get<{ id: string }>('SELECT id FROM books')!;
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/sync',
     headers: auth(owner.token),
-    payload: { since, notes: [{ id: 'delta-note', bookId: book.id, text: 'delta', updatedAt: 1 }] },
+    payload: {
+      since,
+      notes: [{ id: 'delta-note', bookId: book.id, text: 'delta', updatedAt: 1 }],
+    },
   });
   assert.equal(response.statusCode, 200);
-  const result = response.json() as { notes: Array<{ id: string }>; progress: unknown[]; hasMore: boolean };
+  const result = response.json() as {
+    notes: Array<{ id: string }>;
+    progress: unknown[];
+    hasMore: boolean;
+  };
   assert.deepEqual(
     result.notes.map((note) => note.id),
     ['delta-note'],
@@ -638,14 +776,22 @@ test('a tampered token is refused', async () => {
   const forged = `${parts[0]}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${parts[2]}`;
   assert.notEqual(forged, member.token, 'the forgery must actually differ from the original token');
 
-  const res = await app.inject({ method: 'GET', url: '/api/v1/books', headers: auth(forged) });
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/books',
+    headers: auth(forged),
+  });
   assert.equal(res.statusCode, 401, 'a token with an edited payload must not verify');
   assert.equal((res.json() as { error: { code: string } }).error.code, 'TOKEN_INVALID');
 });
 
 test('an admin-role claim cannot be gained without a valid signature', async () => {
   const member = await login('family');
-  const res = await app.inject({ method: 'GET', url: '/api/v1/admin/users', headers: auth(member.token) });
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/admin/users',
+    headers: auth(member.token),
+  });
   assert.equal(res.statusCode, 403, 'the member token must still be refused admin access');
 });
 
@@ -665,7 +811,10 @@ async function login(username: string, password?: string): Promise<Session> {
   const res = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
-    payload: { username, password: password ?? (username === 'owner' ? 'password123' : 'familypass123') },
+    payload: {
+      username,
+      password: password ?? (username === 'owner' ? 'password123' : 'familypass123'),
+    },
   });
   assert.equal(res.statusCode, 200, res.body);
   const body = res.json() as { accessToken: string; user: { id: string } };
@@ -700,8 +849,15 @@ test('a TXT book is indexed without being decoded by the server', async () => {
   await writeFile(join(booksDir, '长篇.txt'), gb18030);
   await ctx.scanner.scan();
 
-  const res = await app.inject({ method: 'GET', url: '/api/v1/books?format=txt', headers: auth(session.token) });
-  const body = res.json() as { items: Array<{ title: string; format: string }>; total: number };
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/books?format=txt',
+    headers: auth(session.token),
+  });
+  const body = res.json() as {
+    items: Array<{ title: string; format: string }>;
+    total: number;
+  };
   assert.equal(body.total, 1);
   assert.equal(body.items[0]!.format, 'txt');
   assert.equal(body.items[0]!.title, '长篇');
@@ -748,7 +904,11 @@ test('a book whose file is gone is not offered as "continue reading"', async () 
     ],
   });
 
-  const before = await app.inject({ method: 'GET', url: '/api/v1/library/continue', headers: auth(session.token) });
+  const before = await app.inject({
+    method: 'GET',
+    url: '/api/v1/library/continue',
+    headers: auth(session.token),
+  });
   assert.equal((before.json() as { items: unknown[] }).items.length, 1, 'a live book with progress is offered');
 
   // The file goes away without the progress row being touched, which is exactly the
@@ -756,7 +916,11 @@ test('a book whose file is gone is not offered as "continue reading"', async () 
   await rm(join(booksDir, '会消失的书.epub'));
   await ctx.scanner.scan();
 
-  const after = await app.inject({ method: 'GET', url: '/api/v1/library/continue', headers: auth(session.token) });
+  const after = await app.inject({
+    method: 'GET',
+    url: '/api/v1/library/continue',
+    headers: auth(session.token),
+  });
   assert.equal(
     (after.json() as { items: unknown[] }).items.length,
     0,
@@ -816,7 +980,11 @@ test('a continue-reading item is the same book the shelf serves', async () => {
     Date.now(),
   );
 
-  const res = await app.inject({ method: 'GET', url: '/api/v1/library/continue', headers: auth(session.token) });
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/library/continue',
+    headers: auth(session.token),
+  });
   const item = (res.json() as { items: Array<Record<string, unknown>> }).items[0]!;
 
   // `id` is the field the tap path reads, and the one whose absence produced the
@@ -886,7 +1054,11 @@ test('a manual metadata override reaches the continue-reading card', async () =>
     Date.now(),
   );
 
-  const res = await app.inject({ method: 'GET', url: '/api/v1/library/continue', headers: auth(session.token) });
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/library/continue',
+    headers: auth(session.token),
+  });
   const item = (res.json() as { items: Array<{ title: string; manualFields: string[] }> }).items[0]!;
   assert.equal(item.title, '改好的名字');
   assert.ok(item.manualFields.includes('title'));
@@ -905,7 +1077,9 @@ test('an ambiguous "title - author" file name is kept whole rather than guessed 
     url: `/api/v1/books?search=${encodeURIComponent('长篇')}`,
     headers: auth(session.token),
   });
-  const body = res.json() as { items: Array<{ title: string; author: string }> };
+  const body = res.json() as {
+    items: Array<{ title: string; author: string }>;
+  };
   assert.equal(body.items[0]!.title, '长篇 - 某作者');
   assert.equal(body.items[0]!.author, '');
 });
@@ -915,8 +1089,14 @@ test('a CBZ comic is indexed with a page count, without unpacking it', async () 
   await writeFile(join(booksDir, '某漫画.cbz'), await makeCbz(['001.png', '002.png', '010.png']));
   await ctx.scanner.scan();
 
-  const res = await app.inject({ method: 'GET', url: '/api/v1/books?format=cbz', headers: auth(session.token) });
-  const body = res.json() as { items: Array<{ title: string; pageCount: number | null }> };
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/books?format=cbz',
+    headers: auth(session.token),
+  });
+  const body = res.json() as {
+    items: Array<{ title: string; pageCount: number | null }>;
+  };
   assert.equal(body.items.length, 1);
   assert.equal(body.items[0]!.title, '某漫画');
   // Three pages, counted from the central directory.
@@ -977,7 +1157,9 @@ test('a series filed as one archive beside volume folders is one book', async ()
     url: '/api/v1/books?search=' + encodeURIComponent('混合卷漫画'),
     headers: auth(session.token),
   });
-  const body = res.json() as { items: Array<{ format: string; pageCount: number | null }> };
+  const body = res.json() as {
+    items: Array<{ format: string; pageCount: number | null }>;
+  };
   assert.equal(body.items.length, 1, 'the series must be one book, not one book per volume');
   assert.equal(body.items[0]!.format, 'comic-dir');
   // Two pages in the folder plus the archive's own page.
@@ -1024,7 +1206,9 @@ test('a folder of images becomes one book with every page as a file', async () =
     url: `/api/v1/books?format=comic-dir&search=${encodeURIComponent('图片漫画')}`,
     headers: auth(session.token),
   });
-  const body = res.json() as { items: Array<{ id: string; title: string; pageCount: number | null }> };
+  const body = res.json() as {
+    items: Array<{ id: string; title: string; pageCount: number | null }>;
+  };
   assert.equal(body.items.length, 1);
   assert.equal(body.items[0]!.title, '图片漫画');
   assert.equal(body.items[0]!.pageCount, 3);
@@ -1101,7 +1285,11 @@ test('a folder of EPUBs is not mistaken for a comic', async () => {
   await mkdir(dir, { recursive: true });
   await writeFile(
     join(dir, '一本书.epub'),
-    await makeEpub({ id: 'urn:uuid:in-dir', title: '目录里的书', creator: '某人' }),
+    await makeEpub({
+      id: 'urn:uuid:in-dir',
+      title: '目录里的书',
+      creator: '某人',
+    }),
   );
   await writeFile(join(dir, 'cover.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
   await writeFile(join(dir, 'cover2.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
@@ -1140,7 +1328,9 @@ test('every page of a comic folder is listed and served by the paths the manifes
       url: '/api/v1/books?search=压缩包漫画',
       headers: auth(session.token),
     })
-  ).json() as { items: Array<{ id: string; title: string; pageCount: number | null }> };
+  ).json() as {
+    items: Array<{ id: string; title: string; pageCount: number | null }>;
+  };
   assert.equal(list.items.length, 1, 'the folder must be one book, not one book per volume');
   // Three pages: one archive plus two loose images. A page inside an archive is
   // addressed by ref, which is why the archive is one entry in the list below.
@@ -1324,7 +1514,9 @@ test('an embedded archive is served out of the archive, and a page request is no
       url: '/api/v1/books?search=单卷系列',
       headers: auth(session.token),
     })
-  ).json() as { items: Array<{ id: string; title: string; pageCount: number | null }> };
+  ).json() as {
+    items: Array<{ id: string; title: string; pageCount: number | null }>;
+  };
   assert.equal(list.items.length, 1, 'one archive beside one loose page is one book, not two');
   const id = list.items[0]!.id;
 
@@ -1396,7 +1588,9 @@ test('a volume archive beside volume folders stays on the shelf and serves its p
       url: `/api/v1/books/${id}/manifest`,
       headers: auth(session.token),
     })
-  ).json() as { files: Array<{ rel_path: string; ref?: string; missing: number }> };
+  ).json() as {
+    files: Array<{ rel_path: string; ref?: string; missing: number }>;
+  };
   const paths = manifest.files
     .filter((file) => file.missing === 0)
     .map((file) => file.rel_path)
@@ -1433,7 +1627,10 @@ test('rate-limited authentication retains CORS and retry metadata', async () => 
       url: '/api/v1/auth/login',
       remoteAddress: '192.0.2.99',
       headers: { origin: 'https://reader-client.test' },
-      payload: { username: `missing-rate-user-${index}`, password: 'wrong-password' },
+      payload: {
+        username: `missing-rate-user-${index}`,
+        password: 'wrong-password',
+      },
     });
     assert.equal(response.statusCode, index < 60 ? 401 : 429);
     if (index === 60) {
@@ -1558,7 +1755,10 @@ test('local EPUB assets and content are isolated, including error responses', as
     if (suffix.includes('?ref=') || suffix === '/content') assert.equal(response.statusCode, 200, response.body);
     else assert.ok(response.statusCode >= 400);
   }
-  const denied = await app.inject({ method: 'GET', url: `/api/v1/books/${book.id}/content` });
+  const denied = await app.inject({
+    method: 'GET',
+    url: `/api/v1/books/${book.id}/content`,
+  });
   assert.equal(denied.statusCode, 401);
   assert.equal(denied.headers['x-content-type-options'], 'nosniff');
   assert.equal(denied.headers['content-security-policy'], "default-src 'none'; img-src data:; sandbox");
