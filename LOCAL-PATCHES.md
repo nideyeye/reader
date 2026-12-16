@@ -204,7 +204,7 @@ git push --force-with-lease origin local-patches
      设计与威胁分析见 `docs/two-step-verification.md`。
 
 8. `feat(media): live tv channel`（直播频道，2026-12-15 上线，当前镜像 `reader-patched:20261215-6`）
-   影音区第四频道「直播」，配置与样式对齐媒体库管理，仅 web（Android 属上游自建）：
+    影音区第四频道「直播」，配置与样式对齐媒体库管理，仅 web（Android 属上游自建）：
    - 服务端：media.db 增量表 `live_sources/live_source_users/live_channels/live_sessions`；
      容错 m3u 解析（坏行、畸形 `%`、纯文本清单）；直播源 CRUD / 访问权限 / 刷新 / 频道列表 /
      票据播放；`/api/v1/media/streams/live/:session` 改写清单代理（按最终 URL 解析相对分片、
@@ -237,6 +237,17 @@ git push --force-with-lease origin local-patches
    - 测试：服务端直播 37 项、Web 直播相关 39 项；全量相对基线无新增失败（预存环境失败未修）。
    - 设计与计划：`docs/superpowers/specs/2026-12-15-live-tv-channel-design.md`、
      `docs/superpowers/plans/2026-12-15-live-tv-channel.md`。
+
+9. `feat(media): two-level live page by source`（直播源二级页，2026-12-16 上线，当前镜像 `reader-patched:20261216-1`）
+    直播页从「所有源频道合并」改为两级：`/media/live` 是直播源选择页（源卡片：名称 + 频道数 +
+    刷新失败标记，单源不自动跳过——按用户要求先选择）；`/media/live/:sourceId` 是该源频道页
+    （分组标签 + 磁贴照旧，tabs 行首「‹ 源名」返回链接，未知/已删 sourceId 重定向回选择页）。
+    纯 web 改动——服务端 `GET /live/channels?sourceId` 与 `GET /live/sources` 已支持。路由
+    `live/:sourceId` 声明在 `:channel/{history,queue,favorites,player,settings}` 之后（react-router
+    平分时先声明者胜，`matchRoutes` 测试钉死）；`liveChannelsQuery` 的 key 增 sourceId，切源自动重取。
+    同批 `style(web)`：视频舞台卡片化 + glass 主题视频工作区。测试：直播相关新增/改写 12 项全绿，
+    全量相对基线无新增失败。设计与计划：`docs/superpowers/specs/2026-12-16-live-source-two-level-design.md`、
+    `docs/superpowers/plans/2026-12-16-live-source-two-level.md`。
 
 ## 构建与部署（aliyun）
 
