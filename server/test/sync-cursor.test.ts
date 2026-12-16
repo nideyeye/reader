@@ -104,7 +104,9 @@ test('cursor advances for tied timestamps and does not regress with the wall clo
     assert.ok(second.serverTime > first.serverTime);
     assert.equal(second.progress[0]!.locator, 'changed');
     sync.push('user', { progress: [{ ...progress('book', 0), locator: 'stale' }] });
-    const reconciled = sync.pull('user', second.serverTime);
+    // A gate-dropped write changes nothing, so it bumps no cursor; a client that
+    // never saw the latest real write still reconciles to it from its own cursor.
+    const reconciled = sync.pull('user', first.serverTime);
     assert.equal(reconciled.progress[0]!.locator, 'changed');
     assert.equal(reconciled.progress[0]!.updatedAt, 1);
   } finally {

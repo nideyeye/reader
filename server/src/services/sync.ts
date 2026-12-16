@@ -15,6 +15,16 @@ import type { BookDto, ShelfService } from './shelf.ts';
 const HISTORY_KEEP = 50;
 const HISTORY_SESSION_MS = 30 * 60 * 1000;
 const HISTORY_JUMP = 0.05;
+/**
+ * Progress merge thresholds (进度协同设计 2026-12-16): a write within EPSILON of
+ * the stored percentage is the same place; beyond REGRESSION it is a jump back
+ * that needs evidence — a conscious user command or real dwell time — before it
+ * may pull the current position back. A device whose restore failed and lands on
+ * page one has neither, so its 0% can never wipe a real reading position again.
+ */
+export const PROGRESS_EPSILON = 0.005;
+export const PROGRESS_REGRESSION = 0.05;
+export const PROGRESS_DWELL_MIN_SECONDS = 120;
 const SYNC_PAGE_SIZE = 5000;
 const SYNC_STRING_LIMITS: Record<string, number> = {
   id: 16_384,
@@ -26,6 +36,7 @@ const SYNC_STRING_LIMITS: Record<string, number> = {
   text: 1_048_576,
   comment: 1_048_576,
   color: 100,
+  clientId: 128,
 };
 
 export interface ProgressRecord {
@@ -36,6 +47,19 @@ export interface ProgressRecord {
   chapterTitle: string;
   device: string;
   updatedAt: number;
+  /** Writing device's install id and its monotonic per-write sequence: replay detection. Older clients send neither. */
+  clientId?: string;
+  seq?: number;
+  /** Active reading seconds this session at this position — the dwell evidence for a regression. */
+  sessionSeconds?: number;
+  /** A conscious user command (目录/笔记/进度历史/进度条/恢复弹窗); it regresses the current position freely. */
+  explicit?: boolean;
+  // The furthest watermark below is server-computed and appears on pull only; a pushed value is ignored.
+  furthestPercentage?: number;
+  furthestLocator?: string;
+  furthestChapterTitle?: string;
+  furthestDevice?: string;
+  furthestAt?: number;
 }
 
 export interface NoteRecord {
@@ -101,6 +125,18 @@ export function validateSyncRecord(value: unknown): void {
     (typeof record.updatedAt !== 'number' || !Number.isSafeInteger(record.updatedAt) || record.updatedAt < 0)
   )
     throw badRequest('invalid updatedAt', 'BAD_PAYLOAD');
+  if (
+    record.seq !== undefined &&
+    (typeof record.seq !== 'number' || !Number.isSafeInteger(record.seq) || record.seq < 0)
+  )
+    throw badRequest('invalid seq', 'BAD_PAYLOAD');
+  if (
+    record.sessionSeconds !== undefined &&
+    (typeof record.sessionSeconds !== 'number' || !Number.isFinite(record.sessionSeconds) || record.sessionSeconds < 0)
+  )
+    throw badRequest('invalid sessionSeconds', 'BAD_PAYLOAD');
+  if (record.explicit !== undefined && typeof record.explicit !== 'boolean')
+    throw badRequest('invalid explicit', 'BAD_PAYLOAD');
   if (record.percentage !== undefined && (typeof record.percentage !== 'number' || !Number.isFinite(record.percentage)))
     throw badRequest('invalid percentage', 'BAD_PAYLOAD');
   if (record.deleted !== undefined && typeof record.deleted !== 'boolean')
@@ -157,9 +193,10 @@ export class SyncService {
   ) {}
 
   /**
-   * Merges a client batch. Conflicts resolve by last-writer-wins on updatedAt,
-   * which is correct here because each device belongs to one reader: there is no
-   * editorial conflict to arbitrate, only a stale device to catch up.
+   * Merges a client batch. Progress conflicts resolve by content causality, not by
+   * clock: forward writes win, backwards ones need evidence (see upsertProgress).
+   * Notes stay last-writer-wins on updatedAt, which is correct there because each
+   * device belongs to one reader: there is no editorial conflict to arbitrate.
    */
   push(userId: string, payload: SyncPushRequest): { accepted: number; rejected: number } {
     let accepted = 0;
@@ -178,8 +215,7 @@ export class SyncService {
           rejected += 1;
           continue;
         }
-        this.upsertProgress(userId, item);
-        accepted += 1;
+        if (this.upsertProgress(userId, item) === 'applied') accepted += 1;
       }
       for (const item of payload.notes ?? []) {
         if (!item || typeof item.bookId !== 'string' || !item.bookId || typeof item.id !== 'string' || !item.id) {
@@ -202,26 +238,110 @@ export class SyncService {
     return { accepted, rejected };
   }
 
-  private upsertProgress(userId: string, record: ProgressRecord): void {
+  /**
+   * Merges one progress write (进度协同设计 2026-12-16). The furthest watermark is a
+   * max-merge no write can pull back; the current position follows content causality
+   * — forward regardless of the device clock, a small step back freely, a big jump
+   * back only with evidence. A write that fails the gate still reaches the history
+   * but counts in neither accepted nor rejected: it is normal operation, not an error.
+   */
+  private upsertProgress(userId: string, record: ProgressRecord): 'applied' | 'gate-dropped' {
     const percentage = clampPercentage(record.percentage);
-    this.db.run(
-      `INSERT INTO reading_progress (user_id, book_id, locator, percentage, chapter_title, device, updated_at)
-       VALUES (?,?,?,?,?,?,?)
-       ON CONFLICT(user_id, book_id) DO UPDATE SET
-         locator = CASE WHEN excluded.updated_at >= reading_progress.updated_at THEN excluded.locator ELSE reading_progress.locator END,
-         percentage = CASE WHEN excluded.updated_at >= reading_progress.updated_at THEN excluded.percentage ELSE reading_progress.percentage END,
-         chapter_title = CASE WHEN excluded.updated_at >= reading_progress.updated_at THEN excluded.chapter_title ELSE reading_progress.chapter_title END,
-         device = CASE WHEN excluded.updated_at >= reading_progress.updated_at THEN excluded.device ELSE reading_progress.device END,
-         updated_at = MAX(excluded.updated_at, reading_progress.updated_at)`,
+    const stored = this.db.get<{
+      percentage: number;
+      updated_at: number;
+      furthest_percentage: number;
+      client_id: string;
+      device_seq: number;
+    }>(
+      'SELECT percentage, updated_at, furthest_percentage, client_id, device_seq FROM reading_progress WHERE user_id = ? AND book_id = ?',
       userId,
       record.bookId,
+    );
+
+    if (!stored) {
+      this.db.run(
+        `INSERT INTO reading_progress (user_id, book_id, locator, percentage, chapter_title, device, updated_at,
+           furthest_percentage, furthest_locator, furthest_chapter_title, furthest_device, furthest_at, client_id, device_seq)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        userId,
+        record.bookId,
+        record.locator ?? '',
+        percentage,
+        record.chapterTitle ?? '',
+        record.device ?? '',
+        record.updatedAt,
+        percentage,
+        record.locator ?? '',
+        record.chapterTitle ?? '',
+        record.device ?? '',
+        Date.now(),
+        record.clientId ?? '',
+        record.seq ?? 0,
+      );
+      this.recordHistory(userId, record, percentage);
+      return 'applied';
+    }
+
+    // Replay detection: the same device re-sending an older write. A conscious user
+    // command (explicit) is never swallowed by it.
+    if (
+      record.explicit !== true &&
+      !!record.clientId &&
+      record.clientId === stored.client_id &&
+      (record.seq ?? 0) <= stored.device_seq &&
+      percentage <= stored.percentage
+    ) {
+      this.recordHistory(userId, record, percentage);
+      return 'gate-dropped';
+    }
+
+    if (percentage > stored.furthest_percentage + PROGRESS_EPSILON) {
+      this.db.run(
+        `UPDATE reading_progress SET furthest_percentage = ?, furthest_locator = ?, furthest_chapter_title = ?,
+           furthest_device = ?, furthest_at = ? WHERE user_id = ? AND book_id = ?`,
+        percentage,
+        record.locator ?? '',
+        record.chapterTitle ?? '',
+        record.device ?? '',
+        Date.now(),
+        userId,
+        record.bookId,
+      );
+    }
+
+    // A big regression without evidence is exactly what a device whose locator
+    // restore failed looks like; drop it to the history and keep the reader's place.
+    const delta = percentage - stored.percentage;
+    const evidence = record.explicit === true || (record.sessionSeconds ?? 0) >= PROGRESS_DWELL_MIN_SECONDS;
+    if (delta <= -PROGRESS_REGRESSION && !evidence) {
+      this.recordHistory(userId, record, percentage);
+      return 'gate-dropped';
+    }
+    // A clearly forward write ignores the device clock (a slow clock must not strand
+    // a reader at an older page); a write to the same place is a tie that updatedAt
+    // settles, so a stale resend from another device changes nothing.
+    const forward = delta > PROGRESS_EPSILON || delta < -PROGRESS_EPSILON || record.updatedAt >= stored.updated_at;
+    if (!forward) {
+      this.recordHistory(userId, record, percentage);
+      return 'gate-dropped';
+    }
+
+    this.db.run(
+      `UPDATE reading_progress SET locator = ?, percentage = ?, chapter_title = ?, device = ?,
+         updated_at = MAX(?, updated_at), client_id = ?, device_seq = ? WHERE user_id = ? AND book_id = ?`,
       record.locator ?? '',
       percentage,
       record.chapterTitle ?? '',
       record.device ?? '',
       record.updatedAt,
+      record.clientId ?? '',
+      record.seq ?? 0,
+      userId,
+      record.bookId,
     );
     this.recordHistory(userId, record, percentage);
+    return 'applied';
   }
 
   /**
@@ -370,8 +490,14 @@ export class SyncService {
           device: string;
           updated_at: number;
           sync_revision: number;
+          furthest_percentage: number;
+          furthest_locator: string;
+          furthest_chapter_title: string;
+          furthest_device: string;
+          furthest_at: number;
         }>(
-          `SELECT book_id, locator, percentage, chapter_title, device, updated_at, sync_revision
+          `SELECT book_id, locator, percentage, chapter_title, device, updated_at, sync_revision,
+                  furthest_percentage, furthest_locator, furthest_chapter_title, furthest_device, furthest_at
        FROM reading_progress WHERE user_id = ? AND sync_revision > ? ${bookId ? 'AND book_id = ?' : ''}
        ORDER BY sync_revision ASC LIMIT ${SYNC_PAGE_SIZE + 1}`,
           ...(bookId ? [userId, since, bookId] : [userId, since]),
@@ -415,6 +541,11 @@ export class SyncService {
           chapterTitle: row.chapter_title,
           device: row.device,
           updatedAt: row.updated_at,
+          furthestPercentage: row.furthest_percentage,
+          furthestLocator: row.furthest_locator,
+          furthestChapterTitle: row.furthest_chapter_title,
+          furthestDevice: row.furthest_device,
+          furthestAt: row.furthest_at,
         })),
       notes: noteRows
         .filter((row) => row.sync_revision <= serverTime)
@@ -442,8 +573,14 @@ export class SyncService {
       chapter_title: string;
       device: string;
       updated_at: number;
+      furthest_percentage: number;
+      furthest_locator: string;
+      furthest_chapter_title: string;
+      furthest_device: string;
+      furthest_at: number;
     }>(
-      `SELECT book_id, locator, percentage, chapter_title, device, updated_at
+      `SELECT book_id, locator, percentage, chapter_title, device, updated_at,
+              furthest_percentage, furthest_locator, furthest_chapter_title, furthest_device, furthest_at
        FROM reading_progress WHERE user_id = ? AND book_id = ?`,
       userId,
       bookId,
@@ -456,6 +593,11 @@ export class SyncService {
       chapterTitle: row.chapter_title,
       device: row.device,
       updatedAt: row.updated_at,
+      furthestPercentage: row.furthest_percentage,
+      furthestLocator: row.furthest_locator,
+      furthestChapterTitle: row.furthest_chapter_title,
+      furthestDevice: row.furthest_device,
+      furthestAt: row.furthest_at,
     };
   }
 

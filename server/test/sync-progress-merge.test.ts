@@ -18,6 +18,107 @@ function progress(bookId = 'book', updatedAt = 1) {
   return { bookId, updatedAt, locator: 'chapter1', percentage: 0.5, chapterTitle: 'one', device: 'phone' };
 }
 
+function makeSync() {
+  const db = new Db(':memory:');
+  seed(db);
+  return { db, sync: new SyncService(db, new ShelfService(db)) };
+}
+
+const pct = (sync: SyncService) => sync.progressFor('user', 'book')!;
+
+test('forward write accepted regardless of device clock', () => {
+  const { sync } = makeSync();
+  // 存量 current updatedAt=2000；新写入 percentage 更高但 updatedAt=1000
+  sync.push('user', { progress: [{ ...progress('book', 2000) }] });
+  sync.push('user', { progress: [{ ...progress('book', 1000), percentage: 0.9 }] });
+  assert.equal(pct(sync).percentage, 0.9);
+});
+
+test('gate: big regression without evidence keeps current, records history', () => {
+  const { db, sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8 }] });
+  sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.01 }] });
+  const row = pct(sync);
+  assert.equal(row.percentage, 0.8); // current 不动
+  assert.equal(row.updatedAt, 2000); // 行未更新
+  const history = db.all("SELECT * FROM reading_progress_history WHERE user_id='user' AND book_id='book'");
+  assert.ok(history.length >= 2); // 拒绝的写入仍在历史
+});
+
+test('gate: big regression with dwell evidence accepted, furthest untouched', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8 }] });
+  sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.2, sessionSeconds: 130 }] });
+  assert.equal(pct(sync).percentage, 0.2);
+  assert.equal(pct(sync).furthestPercentage, 0.8);
+});
+
+test('gate: explicit regression accepted', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8 }] });
+  sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.2, explicit: true }] });
+  assert.equal(pct(sync).percentage, 0.2);
+});
+
+test('small step back accepted without evidence', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8 }] });
+  sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.76 }] });
+  assert.equal(pct(sync).percentage, 0.76);
+});
+
+test('furthest is the max across devices and never decreases', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 1000), percentage: 0.8 }] });
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.3 }] });
+  sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.95 }] });
+  const row = pct(sync);
+  assert.equal(row.furthestPercentage, 0.95);
+  assert.equal(row.percentage, 0.95);
+});
+
+test('replay: same clientId older seq with lower-or-equal percentage dropped', () => {
+  const { db, sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8, clientId: 'c1', seq: 5 }] });
+  sync.push('user', { progress: [{ ...progress('book', 1000), percentage: 0.6, clientId: 'c1', seq: 3 }] });
+  assert.equal(pct(sync).percentage, 0.8);
+  assert.equal(pct(sync).deviceSeq ?? undefined, undefined); // seq 不出现在出参
+  const stored = db.get<{ device_seq: number }>('SELECT device_seq FROM reading_progress');
+  assert.equal(stored!.device_seq, 5); // device_seq 未回退
+});
+
+test('explicit bypasses replay detection', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8, clientId: 'c1', seq: 5 }] });
+  sync.push('user', {
+    progress: [{ ...progress('book', 3000), percentage: 0.2, clientId: 'c1', seq: 3, explicit: true }],
+  });
+  assert.equal(pct(sync).percentage, 0.2);
+});
+
+test('gate-dropped writes count in neither accepted nor rejected', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8 }] });
+  const result = sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.01 }] });
+  assert.equal(result.accepted, 0);
+  assert.equal(result.rejected, 0);
+});
+
+test('old client (no evidence fields) regression is gate-dropped, forward works', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 2000), percentage: 0.8 }] });
+  assert.equal(sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.01 }] }).accepted, 0);
+  assert.equal(sync.push('user', { progress: [{ ...progress('book', 3000), percentage: 0.85 }] }).accepted, 1);
+});
+
+test('pull and progressFor expose furthest fields', () => {
+  const { sync } = makeSync();
+  sync.push('user', { progress: [{ ...progress('book', 1000), percentage: 0.8 }] });
+  const pulled = sync.pull('user', 0).progress[0]!;
+  assert.equal(pulled.furthestPercentage, 0.8);
+  assert.equal(sync.progressFor('user', 'book')!.furthestLocator, 'chapter1');
+});
+
 test('furthest backfill converges and is idempotent', () => {
   const db = new Db(':memory:');
   seed(db);
